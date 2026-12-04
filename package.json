@@ -1,0 +1,20 @@
+{
+  "name": "liqline",
+  "private": true,
+  "packageManager": "pnpm@10.32.1",
+  "scripts": {
+    "gate": "tsx scripts/gate.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anchor-lang/core": "^1.0.1",
+    "@pm-amm/sdk": "0.2.0",
+    "@solana/spl-token": "^0.4.14",
+    "@solana/web3.js": "^1.98.4"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "tsx": "^4",
+    "typescript": "^5"
+  }
+}
