@@ -18,20 +18,26 @@ Status: **working on Solana devnet** with test money. Not on mainnet yet.
 | Analytics | Usage over time from public transactions: trades, wallets, volume, fees, how markets ended, opening odds vs results. No visitor tracking. | `/analytics` |
 | Proof | Every market, trade and test transaction, with links to check on-chain | `/proof` |
 | Open a market | For the admin wallet only: pick the drop (5% or 10%), the length and the pool seed, check the live strike and starting odds, then open it. Anyone else sees why they can't. | `/admin` |
-| Test wallets | One click gives a new wallet 1,000 test USDC (PREDICT faucet) and 0.01 SOL for fees (our sponsor) | header |
+| Test wallets | One click gives a new wallet 1,000 test USDC (PREDICT faucet) and 0.01 SOL for fees (our sponsor). A connected wallet with no test USDC or SOL gets a "Get test USDC" link. | header, `/app` |
 | Solana program | Creates markets, records a crash from a Pyth price, settles, pays fees to the admin | `programs/liqline` |
 | Keeper bot | Opens a market each day, watches Pyth for a crash, settles and collects | `scripts/keeper` |
+| Plain errors | Every error is one plain sentence: which rule refused a transaction, a cancelled signature, a missing fee, a slow network. The raw error goes to the browser console. | everywhere |
 | Privacy | Cookie notice, and a privacy page in plain words | `/privacy`, [docs/PRIVACY.md](docs/PRIVACY.md) |
 
 ### Checked on devnet
 
+- **Claim after settle, both outcomes** (4 Dec 2026). In a real browser, a new test wallet bought YES in two 6-minute test markets: one with the strike above the live price (YES wins), one far below (NO wins). The keeper's watcher proved the crash on its own, 28 seconds after the market opened. The wallet settled both markets and claimed $2.00 from the YES market (USDC went from $999.48 to $1,001.48). The NO market showed "nothing to claim" and no Claim button.
+- **Cash out from a pool pushed to 100%** (4 Dec 2026). A 49.49-share buy pushed a 10 USDC pool's YES price to 100%. Our local pool quote was then about 47% too high, so cash-out failed with "slippage exceeded". Every buy and cash-out now dry-runs the trade on the chain first and takes its minimum from the program's own answer. The same cash-out then went through for $26.43.
+- **A wallet's first trade in a market** (4 Dec 2026). The dry run now creates the wallet's USDC, YES and NO token accounts, as the real trade does, so a first buy no longer fails.
+- **Loading real Jupiter Perps positions** (4 Dec 2026). Live mainnet longs and shorts load by wallet address. Shorts are told they don't need crash cover.
+- **Connected wallets** (4 Dec 2026). A browser wallet funded from the PREDICT faucet shows its test USDC, buys cover and cashes out.
 - **Opening a market from the browser** (4 Dec 2026). The admin wallet opened a 7-minute test market from `/admin`, and it showed up in the app. A visitor sees the page locked.
 - **Full flow in a real browser** (4 Dec 2026). Steps: new test wallet → buy cover → cash out → buy again → prove the crash with a live Pyth price → settle → claim. Every step confirmed on-chain.
 - **Program rules.** A stranger can settle after the end, and a real Pyth price proves a touch. The program refuses everything it should: a stranger creating a market, a fake price account, a price from outside the market's time, a price above the strike, settling early or twice, and sending fees to anyone but the admin. See `scripts/ownership.ts` and `scripts/touch.ts`.
 - **Keeper, end to end.** It creates a market from Pyth and CoinGecko, settles it after cross-checking CoinGecko, and collects its pool money.
 - **Unit tests.** 36 for the risk math (`packages/core`), 11 for the data clients (`packages/data`), 7 for the market helpers (`packages/markets`), plus Rust tests in the program.
 
-The Proof page links 14 of these transactions so anyone can check them.
+The Proof page links 14 of the earlier transactions so anyone can check them.
 
 ### Who can open markets
 
@@ -103,8 +109,8 @@ pnpm gate                                                  # create → trade �
 
 ## Limits we know about
 
-- **The watcher runs hourly.** A very quick drop between checks can go unproven, and the market would then settle NO. Anyone can prove a touch, but someone has to be watching.
-- **Pools are small on devnet.** Each market starts with 10 test USDC, so large orders move the price a lot. The app warns you when this happens.
+- **The watcher has gaps.** The GitHub workflow starts every hour and checks Pyth every 5 seconds for about 50 minutes. GitHub can start runs late, so a quick drop during a gap can go unproven, and the market would then settle NO. Anyone can prove a touch, but someone has to be watching.
+- **Pools are small on devnet.** Each market starts with 10 test USDC, so large orders move the price a lot: a big buy can push it close to 100%, and cashing out right away then returns much less than was paid. The app warns you before you buy.
 - **Jupiter positions come from mainnet**, while our markets run on devnet for now.
 - **Funding data is rough.** CoinGecko rounds funding rates and doesn't say their interval, so we show them without turning them into a daily cost.
 - **Keys are set for devnet.** The admin address in the program is the devnet keeper, and the keeper also holds the upgrade key. Both change before mainnet.
@@ -113,7 +119,7 @@ pnpm gate                                                  # create → trade �
 ## Next
 
 - Mainnet launch, with a new admin key, a dedicated keeper wallet and real USDC pools
-- A watcher that runs every few seconds, not hourly
+- A watcher that runs all the time, with no gaps between runs
 - More strikes (10%) and deeper pools
 
 ## Privacy
