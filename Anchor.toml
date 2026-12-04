@@ -1,0 +1,7 @@
+[toolchain]
+anchor_version = "1.2.2"
+[programs.devnet]
+liqline = "A6rdknGB7Xi6DyvtHJXkYttexem7JPturzeW5g82b8Dk"
+[provider]
+cluster = "devnet"
+wallet = ".keys/devnet-keeper.json"

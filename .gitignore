@@ -6,3 +6,5 @@ node_modules/
 .keys/
 *.keypair.json
 *-wallet.json
+target/
+.anchor/
