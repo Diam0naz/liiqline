@@ -8,6 +8,8 @@ import { useMarkets } from "@/lib/useMarkets";
 import { useBurner, useSigner } from "@/lib/wallet";
 import { Guide } from "@/components/Guide";
 import { usePosition } from "@/lib/position";
+import { FAUCET, IS_DEVNET } from "@/lib/config";
+import { useConnection } from "@solana/wallet-adapter-react";
 
 interface MarketData { at: number; touch: Record<string, TouchHistory>; funding: FundingData; error?: string }
 
@@ -20,6 +22,32 @@ export default function Home() {
   const holds = !!data?.markets.some((m) => m.yes > 0 || m.no > 0);
   const [md, setMd] = useState<MarketData | null>(null);
   const [mdError, setMdError] = useState<string | null>(null);
+  const { connection } = useConnection();
+  const [funding, setFunding] = useState<string | null>(null);
+
+  // Devnet only: a connected wallet (not our test wallet) can ask for test USDC and a little SOL for fees.
+  async function fund() {
+    if (!signer.publicKey) return;
+    const wallet = signer.publicKey.toBase58();
+    setFunding("Asking the faucets…");
+    const ask = async (url: string, body: object, name: string) => {
+      try {
+        const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+        const out = (await res.json()) as { signature?: string; error?: string };
+        if (!res.ok) throw new Error(out.error ?? `${res.status}`);
+        if (out.signature) await connection.confirmTransaction(out.signature, "confirmed");
+        return null;
+      } catch (e) {
+        return `${name}: ${e instanceof Error ? e.message : String(e)}`;
+      }
+    };
+    const errors = (await Promise.all([
+      data && data.usdc > 0 ? null : ask(FAUCET, { wallet, role: "player" }, "USDC faucet"),
+      data && data.sol >= 0.005 ? null : ask("/api/sponsor", { wallet }, "SOL for fees"),
+    ])).filter((m): m is string => m !== null);
+    setFunding(errors.length ? errors.join(" · ") : null);
+    await reload();
+  }
 
   useEffect(() => {
     fetch("/api/market-data").then(async (r) => {
@@ -42,8 +70,14 @@ export default function Home() {
       {signer.publicKey && data && (
         <p className="text-sm text-muted">
           {signer.kind === "test" ? "Test wallet" : "Wallet"} <span className="num">{signer.publicKey.toBase58().slice(0, 6)}…</span> · {usd(data.usdc)} USDC · {data.sol.toFixed(3)} SOL
+          {IS_DEVNET && signer.kind === "wallet" && (data.usdc === 0 || data.sol < 0.005) && (
+            <> · <button className="font-semibold text-mint-dark underline" onClick={() => void fund()} disabled={funding === "Asking the faucets…"}>
+              Get test {data.usdc === 0 ? "USDC" : "SOL"}{data.usdc === 0 && data.sol < 0.005 ? " and SOL" : ""}
+            </button></>
+          )}
         </p>
       )}
+      {funding && <p className="text-sm text-amber-dark">{funding}</p>}
       {error && <p className="text-sm text-rose-dark">Could not read the chain: {error}</p>}
       {mdError && <p className="text-sm text-amber-dark">{mdError}</p>}
 
