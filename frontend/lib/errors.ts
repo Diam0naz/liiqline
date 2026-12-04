@@ -57,6 +57,10 @@ export function friendlyError(e: unknown): string {
     const table = program === LIQLINE ? OURS : program === PM_AMM ? POOL : text.includes(LIQLINE) && !text.includes(PM_AMM) ? OURS : POOL;
     if (table[code]) return table[code]!;
   }
+  // Anchor framework errors (same numbers in every Anchor program).
+  if (custom && [3012, 3007].includes(custom.length === 3 ? parseInt(custom[2]!, 16) : Number(custom[1]))) {
+    return "A token account this trade needs doesn't exist yet. Refresh and try again.";
+  }
   const anchor = /Error Code: (\w+)/.exec(text)?.[1];
   if (anchor === "SlippageExceeded" || anchor === "InsufficientOutput") return POOL[6007]!;
 

@@ -102,6 +102,7 @@ function MarketCard({ m, pyth, position, history, historyAt, liqline, usdcBalanc
     return () => { live = false; };
   }, [sellable, liqline, crash.market, m.yes, account]);
 
+  const winnings = account.resolved ? (account.winningSide === 1 ? m.yes : m.no) : 0;
   const curve = position && quote?.usdcIn ? payoffCurve(position, pyth.price, strike, shares, cost) : null;
   const status = account.resolved ? (account.winningSide === 1 ? "Settled YES" : "Settled NO") : crash.touched ? "Touched: YES will win" : ended ? "Ended, settling soon" : left(crash.endTs);
 
@@ -177,10 +178,15 @@ function MarketCard({ m, pyth, position, history, historyAt, liqline, usdcBalanc
         {settleable && (
           <button className="btn-ghost" disabled={!liqline || !!busy} onClick={() => run("Settle", () => liqline!.resolve(crash.market))}>Settle this market</button>
         )}
-        {account.resolved && (m.yes > 0 || m.no > 0) && (
+        {account.resolved && winnings > 0 && (
           <button className="btn" disabled={!liqline || !!busy} onClick={() => run("Claim", () => liqline!.pm.send.claimWinnings(crash.market))}>
-            Claim {usd((account.winningSide === 1 ? m.yes : m.no) / 1e6)}
+            Claim {usd(winnings / 1e6)}
           </button>
+        )}
+        {account.resolved && winnings === 0 && (m.yes > 0 || m.no > 0) && (
+          <p className="text-sm text-muted">
+            This market settled {account.winningSide === 1 ? "YES" : "NO"}, so your {account.winningSide === 1 ? "NO" : "YES"} shares pay nothing. There is nothing to claim.
+          </p>
         )}
       </div>
       {(canProve || settleable) && <p className="text-xs text-faint">Anyone can send these: our bot does too, but it does not have to be us.</p>}

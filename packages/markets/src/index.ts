@@ -93,7 +93,13 @@ export class Liqline {
     const { blockhash } = await conn.getLatestBlockhash();
     const msg = new TransactionMessage({
       payerKey: owner, recentBlockhash: blockhash,
-      instructions: [ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }), createAssociatedTokenAccountIdempotentInstruction(owner, outAta, owner, outMint), ix],
+      // The swap needs the USDC, YES and NO accounts to exist; the SDK's send creates them first, so the dry run does too.
+      instructions: [
+        ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }),
+        ...[this.usdc, this.pm.yesMint(market), this.pm.noMint(market)].map((mint) =>
+          createAssociatedTokenAccountIdempotentInstruction(owner, getAssociatedTokenAddressSync(mint, owner), owner, mint)),
+        ix,
+      ],
     }).compileToV0Message();
     const [before, sim] = await Promise.all([
       conn.getTokenAccountBalance(outAta).then((b) => Number(b.value.amount)).catch(() => 0),
