@@ -70,7 +70,7 @@ packages/markets     Program and pm-AMM helpers, Pyth reader
 scripts/             Devnet tests (gate, ownership, touch) and the keeper bot
 frontend/            Next.js web app (pages, API routes, assistant)
 docs/                Privacy page source
-.github/workflows    Hourly keeper (off until KEEPER_ENABLED is set)
+.github/workflows    Keeper, every 15 minutes (off until KEEPER_ENABLED is set)
 ```
 
 ## Run it locally
@@ -109,7 +109,7 @@ pnpm gate                                                  # create â†’ trade â†
 
 ## Limits we know about
 
-- **The watcher has gaps.** The GitHub workflow starts every hour and checks Pyth every 5 seconds for about 50 minutes. GitHub can start runs late, so a quick drop during a gap can go unproven, and the market would then settle NO. Anyone can prove a touch, but someone has to be watching.
+- **The watcher has short gaps.** The GitHub workflow is scheduled every 15 minutes, runs one at a time, and checks Pyth every 5 seconds for about 50 minutes. When one run ends, the next waiting run starts, but it needs about a minute to install, and GitHub sometimes skips scheduled runs. A quick drop during a gap can go unproven, and the market would then settle NO. Anyone can prove a touch, but someone has to be watching.
 - **Pools are small on devnet.** Each market starts with 10 test USDC, so large orders move the price a lot: a big buy can push it close to 100%, and cashing out right away then returns much less than was paid. The app warns you before you buy.
 - **Jupiter positions come from mainnet**, while our markets run on devnet for now.
 - **Funding data is rough.** CoinGecko rounds funding rates and doesn't say their interval, so we show them without turning them into a daily cost.

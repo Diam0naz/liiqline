@@ -1,11 +1,13 @@
 name: keeper
 
-# Every hour: create today's market (only acts once a day), settle ended markets,
-# then watch Pyth for about 50 minutes. GitHub can start scheduled runs late,
-# so there can be gaps with no watcher: drops during a gap cannot be proven.
+# Create today's market (only acts once a day), settle ended markets, then watch Pyth
+# for about 50 minutes. Scheduled every 15 minutes because GitHub delays or skips
+# scheduled runs: with the concurrency group below, at most one run goes at a time
+# and one more waits, so the next watcher starts as soon as the last one ends.
+# A short gap remains while a new run installs (about a minute).
 on:
   schedule:
-    - cron: "0 * * * *"
+    - cron: "*/15 * * * *"
   workflow_dispatch:
 
 concurrency:
