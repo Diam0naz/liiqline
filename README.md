@@ -1,1 +1,114 @@
-# liiqline
+# Liqline
+
+**Crash cover for SOL perp traders, on Solana.**
+
+Liqline shows how close your SOL perp position is to liquidation. Then it sells one-day crash cover: YES shares in a market that asks "Will SOL touch 5% below today's price before tomorrow?" Each share pays 1 USDC if it does. Our Solana program settles every market from signed Pyth prices, so nobody, including us, picks the winner.
+
+Status: **working on Solana devnet** with test money. Not on mainnet yet.
+
+## What works today
+
+| Part | What it does | Where |
+|---|---|---|
+| Landing page | Explains Liqline, with live numbers from the chain and CoinGecko | `/` |
+| App | Load a position from Jupiter Perps or type it in, see your liquidation risk, buy cover, cash out, prove a crash, settle, claim | `/app` |
+| Step-by-step guide | Shows where you are in the app and what to do next | top of `/app` |
+| Assistant | A chat panel on every page. It moves you around the app, reads your position and wallet, explains your risk and suggests a cover size. Anything that sends a transaction is a button you press and sign. | bottom right |
+| Monitor | Live dashboard: Pyth vs CoinGecko price, every market, keeper and sponsor wallets, alerts | `/monitor` |
+| Proof | Every market, trade and test transaction, with links to check on-chain | `/proof` |
+| Test wallets | One click gives a new wallet 1,000 test USDC (PREDICT faucet) and 0.01 SOL for fees (our sponsor) | header |
+| Solana program | Creates markets, records a crash from a Pyth price, settles, pays fees to the admin | `programs/liqline` |
+| Keeper bot | Opens a market each day, watches Pyth for a crash, settles and collects | `scripts/keeper` |
+| Privacy | Cookie notice, and a privacy page in plain words | `/privacy`, [docs/PRIVACY.md](docs/PRIVACY.md) |
+
+### Checked on devnet
+
+- **Full flow in a real browser** (4 Dec 2026). Steps: new test wallet → buy cover → cash out → buy again → prove the crash with a live Pyth price → settle → claim. Every step confirmed on-chain.
+- **Program rules.** A stranger can settle after the end, and a real Pyth price proves a touch. The program refuses everything it should: a stranger creating a market, a fake price account, a price from outside the market's time, a price above the strike, settling early or twice, and sending fees to anyone but the admin. See `scripts/ownership.ts` and `scripts/touch.ts`.
+- **Keeper, end to end.** It creates a market from Pyth and CoinGecko, settles it after cross-checking CoinGecko, and collects its pool money.
+- **Unit tests.** 36 for the risk math (`packages/core`), 11 for the data clients (`packages/data`), 7 for the market helpers (`packages/markets`), plus Rust tests in the program.
+
+The Proof page links 14 of these transactions so anyone can check them.
+
+## How it works
+
+1. **Price the risk.** From your position we work out your liquidation price and how far SOL is from it. If you load from Jupiter Perps, we use Jupiter's own liquidation price.
+2. **Open a market.** Each day the keeper opens a 24-hour market on the [PREDICT pm-AMM](https://predict-pm-amm.dev/). Its strike is 5% below the live Pyth price. It starts at how often SOL fell 5% within a day over the last year: about 1 day in 10 (Data by CoinGecko).
+3. **Prove a crash.** If SOL touches the strike, anyone can send a signed Pyth price to our program. The program checks the price account, the time window and the strike, then marks the market as touched.
+4. **Settle.** Five minutes after the market ends, anyone can settle it: YES if a touch was proven, NO if not. Winners claim 1 USDC per share.
+
+## Built with
+
+- **Solana** and **Anchor**, for our program. Program ID: `A6rdknGB7Xi6DyvtHJXkYttexem7JPturzeW5g82b8Dk` (devnet).
+- **PREDICT pm-AMM**, the market and its pool. Our program owns each market and settles it.
+- **Pyth**, the SOL/USD price that settles markets. We read the sponsored on-chain price account, so no API key is needed.
+- **CoinGecko**, for a year of hourly prices (starting odds, cross-checks, the monitor chart) and venue funding rates.
+- **Jupiter Perps**, for reading a wallet's SOL positions (mainnet, read-only).
+- **Gemini or Claude**, for the assistant. Its loop is ported from our earlier project, Rift.
+- **Next.js 16**, React 19, Tailwind 4 and wallet-adapter, for the web app.
+
+## Project layout
+
+```
+programs/liqline     Anchor program (Rust)
+packages/core        Risk and pricing math: pure functions with tests
+packages/data        CoinGecko and Jupiter clients
+packages/markets     Program and pm-AMM helpers, Pyth reader
+scripts/             Devnet tests (gate, ownership, touch) and the keeper bot
+frontend/            Next.js web app (pages, API routes, assistant)
+docs/                Privacy page source
+.github/workflows    Hourly keeper (off until KEEPER_ENABLED is set)
+```
+
+## Run it locally
+
+You need Node 22+, pnpm, and for the program: Rust, the Solana CLI and Anchor 1.2.
+
+```bash
+pnpm install
+cp .env.example .env          # then fill it in (below)
+pnpm test                     # unit tests
+cd frontend && pnpm dev       # http://localhost:3000
+```
+
+### Settings (`.env`)
+
+| Name | What it's for |
+|---|---|
+| `NEXT_PUBLIC_CLUSTER` | `devnet` or `mainnet-beta` |
+| `NEXT_PUBLIC_RPC_URL` | Solana RPC URL (we use Helius) |
+| `COINGECKO_API_KEY`, `COINGECKO_API_BASE` | CoinGecko key and its base URL (demo or pro) |
+| `KEEPER_KEYPAIR` | Keeper wallet key. Use a dedicated wallet holding only the seed budget. CI secret only. |
+| `SPONSOR_KEYPAIR` | Devnet only: a separate small wallet that gives test wallets 0.01 SOL. Never the keeper key. |
+| `GEMINI_API_KEY` and/or `ANTHROPIC_API_KEY` | Turns on the assistant. Gemini is the default when both are set. |
+| `MARKET_SEED_USDC`, `MARKET_STRIKES`, `LOOKBACK_DAYS` | Keeper settings: pool seed, strike percent, history length |
+
+Never commit `.env` or anything in `.keys/`. Both are in `.gitignore`.
+
+### Keeper and devnet tests
+
+```bash
+npx tsx --env-file=.env scripts/keeper/create-markets.ts   # open today's market
+npx tsx --env-file=.env scripts/keeper/watch-touches.ts    # watch Pyth for a crash
+npx tsx --env-file=.env scripts/keeper/resolve-markets.ts  # settle and collect
+pnpm gate                                                  # create → trade → resolve → claim cycle
+```
+
+## Limits we know about
+
+- **The watcher runs hourly.** A very quick drop between checks can go unproven, and the market would then settle NO. Anyone can prove a touch, but someone has to be watching.
+- **Pools are small on devnet.** Each market starts with 10 test USDC, so large orders move the price a lot. The app warns you when this happens.
+- **Jupiter positions come from mainnet**, while our markets run on devnet for now.
+- **Funding data is rough.** CoinGecko rounds funding rates and doesn't say their interval, so we show them without turning them into a daily cost.
+- **Keys are set for devnet.** The admin address in the program is the devnet keeper, and the keeper also holds the upgrade key. Both change before mainnet.
+- **Some limits are in memory.** The rate limits on the assistant and on test-wallet SOL reset when the server restarts.
+
+## Next
+
+- Mainnet launch, with a new admin key, a dedicated keeper wallet and real USDC pools
+- A watcher that runs every few seconds, not hourly
+- More strikes (10%) and deeper pools
+
+## Privacy
+
+No accounts, no database, no tracking cookies. See [docs/PRIVACY.md](docs/PRIVACY.md).
