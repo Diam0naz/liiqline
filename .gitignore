@@ -8,3 +8,5 @@ node_modules/
 *-wallet.json
 target/
 .anchor/
+next-env.d.ts
+*.tsbuildinfo

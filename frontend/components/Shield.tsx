@@ -1,0 +1,200 @@
+"use client";
+import { useMemo, useState } from "react";
+import { collateralForLiquidationAt, hedgeShares, liquidationPrice, payoffCurve } from "@liqline/core";
+import { GRACE_SECS, minOutput, quoteSwap, usdcForShares, type Liqline, type PythPrice } from "@liqline/markets";
+import type { LiveMarket } from "@/lib/useMarkets";
+import { explorer } from "@/lib/config";
+import { PayoffChart } from "./PayoffChart";
+import type { PositionInput } from "./PositionPanel";
+import { ShowMath, pct, usd } from "./ShowMath";
+
+export interface TouchHistory { hits: number; windows: number; freq: number; nonOverlapping: { hits: number; windows: number; freq: number; interval: { low: number; high: number } } }
+interface Props {
+  markets: LiveMarket[];
+  pyth: PythPrice;
+  position: PositionInput | null;
+  history: Record<string, TouchHistory> | null;
+  historyAt?: number;
+  liqline: Liqline | null;
+  usdcBalance: number;
+  onDone(): void;
+}
+
+const left = (endTs: number) => {
+  const s = endTs - Math.floor(Date.now() / 1000);
+  if (s <= 0) return "ended";
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return h ? `${h}h ${m}m left` : `${m}m left`;
+};
+
+/** Runs one transaction and reports the result with an explorer link. */
+function useTx(onDone: () => void) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string; sig?: string } | null>(null);
+  const run = async (label: string, f: () => Promise<string>) => {
+    setBusy(label); setMsg(null);
+    try {
+      const sig = await f();
+      setMsg({ ok: true, text: `${label}: confirmed`, sig });
+      onDone();
+    } catch (e) {
+      setMsg({ ok: false, text: `${label} failed: ${(e instanceof Error ? e.message : String(e)).slice(0, 220)}` });
+    } finally { setBusy(null); }
+  };
+  return { busy, msg, run };
+}
+
+export function Shield(props: Props) {
+  const open = props.markets.filter((m) => !m.account.resolved);
+  const held = props.markets.filter((m) => m.account.resolved && (m.yes > 0 || m.no > 0));
+  return (
+    <section className="card space-y-4">
+      <h2 className="text-lg font-semibold">3. Shield: cover a crash</h2>
+      <p className="text-sm text-zinc-400">
+        Each market asks: will SOL touch the strike before it ends? YES pays 1 USDC per share if it does.
+        Settled on-chain from signed Pyth prices: nobody picks the winner.
+      </p>
+      {open.length === 0 && <p className="text-sm text-zinc-500">No open markets right now. A new one opens every day at 14:00 UTC.</p>}
+      {open.map((m) => <MarketCard key={m.crash.market.toBase58()} m={m} {...props} />)}
+      {held.length > 0 && (
+        <div className="space-y-3">
+          <h3 className="font-semibold">Settled markets you hold</h3>
+          {held.map((m) => <MarketCard key={m.crash.market.toBase58()} m={m} {...props} />)}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function MarketCard({ m, pyth, position, history, historyAt, liqline, usdcBalance, onDone }: Props & { m: LiveMarket }) {
+  const { busy, msg, run } = useTx(onDone);
+  const now = Math.floor(Date.now() / 1000);
+  const { crash, account, state } = m;
+  const strike = crash.strike;
+  const ended = now > crash.endTs;
+  const settleable = !account.resolved && now > crash.endTs + GRACE_SECS;
+  const canProve = !crash.touched && !account.resolved && pyth.price <= strike && pyth.publishTime >= crash.startTs && pyth.publishTime <= crash.endTs;
+  const hist = m.strikePct !== null ? history?.[String(m.strikePct)] : undefined;
+
+  // Suggested hedge: cover the perp's loss if SOL reaches the strike (longs only).
+  const suggested = position ? hedgeShares(position, strike) : 0;
+  const [sharesText, setSharesText] = useState<string>("");
+  const shares = sharesText === "" ? suggested : Number(sharesText);
+  const quote = useMemo(() => {
+    if (ended || account.resolved || !(shares > 0)) return null;
+    const usdcIn = usdcForShares(account, "yes", Math.round(shares * 1e6));
+    if (usdcIn === null) return { usdcIn: null } as const;
+    const q = quoteSwap(account, "usdcToYes", usdcIn);
+    return { usdcIn, q } as const;
+  }, [account, shares, ended]);
+  const cost = quote?.usdcIn ? quote.usdcIn / 1e6 : 0;
+  const cashOut = m.yes > 0 && !ended && !account.resolved ? quoteSwap(account, "yesToUsdc", m.yes) : null;
+
+  const curve = position && quote?.usdcIn ? payoffCurve(position, pyth.price, strike, shares, cost) : null;
+  const status = account.resolved ? (account.winningSide === 1 ? "Settled YES" : "Settled NO") : crash.touched ? "Touched: YES will win" : ended ? "Ended, settling soon" : left(crash.endTs);
+
+  return (
+    <article className="space-y-4 rounded-lg border border-zinc-800 p-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <p className="font-semibold">SOL touches <span className="num">{usd(strike)}</span>{m.strikePct !== null && <> (−{m.strikePct}%{m.s0 !== null && <> from {usd(m.s0)}</>})</>}</p>
+        <p className="text-sm text-zinc-400">{status} · <a href={explorer("account", crash.market.toBase58())} target="_blank" rel="noreferrer">market</a></p>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <p className="label">Market price of YES</p>
+          <p className="num text-xl">{pct(state.price)}</p>
+          <ShowMath info={{ formula: "P = Φ((y − x) / L_eff), reserves rescaled to now", inputs: { x: state.x.toFixed(0), y: state.y.toFixed(0), L_eff: state.lEff.toFixed(0) }, source: "pm-AMM market account (chain)" }} />
+        </div>
+        <div>
+          <p className="label">How often a −{m.strikePct ?? "?"}% touch happened · Data by CoinGecko</p>
+          {hist ? (
+            <>
+              <p className="num text-xl">{pct(hist.freq)} <span className="text-sm text-zinc-400">(range {pct(hist.nonOverlapping.interval.low)}–{pct(hist.nonOverlapping.interval.high)})</span></p>
+              <ShowMath info={{ formula: "hits / windows over hourly closes; range = Wilson 95% on non-overlapping days", inputs: { hits: hist.hits, windows: hist.windows, "separate days": `${hist.nonOverlapping.hits}/${hist.nonOverlapping.windows}` }, source: "CoinGecko hourly SOL/USD, last 365 days", at: historyAt }} />
+              <p className="text-xs text-zinc-500">Hourly prices miss quick drops, so the real rate is likely higher.</p>
+            </>
+          ) : <p className="text-sm text-zinc-500">History unavailable.</p>}
+        </div>
+      </div>
+
+      {!account.resolved && !ended && (
+        <div className="space-y-3">
+          {position && position.side === "short" && <p className="text-sm text-zinc-400">You are short: a crash makes you money, so you do not need this cover.</p>}
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="space-y-1">
+              <span className="label">YES shares (1 USDC each if SOL touches)</span>
+              <input className="input w-40" inputMode="decimal" value={sharesText === "" ? suggested.toFixed(2) : sharesText} onChange={(e) => setSharesText(e.target.value)} />
+            </label>
+            <div className="text-sm">
+              {quote === null ? null : quote.usdcIn === null ? <span className="text-amber-300">The pool is too small for that many shares.</span> : (
+                <>
+                  Cost <span className="num">{usd(cost)}</span> · pays <span className="num">{usd(shares)}</span> if touched
+                  <ShowMath info={{ formula: "smallest USDC in whose exact pool quote ≥ shares (2% fee and slippage included)", inputs: { shares, "USDC in": cost, "quoted shares": quote.q.out / 1e6, fee: quote.q.fee / 1e6 }, source: "pm-AMM pool, quoted now" }} />
+                </>
+              )}
+            </div>
+            <button className="btn" disabled={!liqline || !quote?.usdcIn || cost > usdcBalance || !!busy}
+              onClick={() => quote?.usdcIn && run("Buy YES", () => liqline!.pm.send.swap(crash.market, "usdcToYes", quote.usdcIn, minOutput(quoteSwap(account, "usdcToYes", quote.usdcIn), 100)))}>
+              {busy === "Buy YES" ? "Buying…" : "Buy cover"}
+            </button>
+          </div>
+          {!liqline && <p className="text-xs text-zinc-500">Connect a wallet or use a test wallet to trade.</p>}
+          {liqline && cost > usdcBalance && <p className="text-xs text-amber-300">Not enough USDC ({usd(usdcBalance)}).</p>}
+          {position && position.side === "long" && <Alternatives p={position} strike={strike} hedgeCost={cost} />}
+          {curve && <PayoffChart points={curve} strike={strike} mark={pyth.price} />}
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-2">
+        {cashOut && cashOut.out > 0 && (
+          <button className="btn-ghost" disabled={!liqline || !!busy} onClick={() => run("Cash out", () => liqline!.pm.send.swap(crash.market, "yesToUsdc", m.yes, minOutput(quoteSwap(account, "yesToUsdc", m.yes), 100)))}>
+            Cash out {(m.yes / 1e6).toFixed(2)} YES for ~{usd(cashOut.out / 1e6)}
+          </button>
+        )}
+        {canProve && (
+          <button className="btn" disabled={!liqline || !!busy} onClick={() => run("Prove the crash", () => liqline!.recordTouch(crash.market))}>
+            Prove the crash: Pyth shows {usd(pyth.price)}
+          </button>
+        )}
+        {settleable && (
+          <button className="btn-ghost" disabled={!liqline || !!busy} onClick={() => run("Settle", () => liqline!.resolve(crash.market))}>Settle this market</button>
+        )}
+        {account.resolved && (m.yes > 0 || m.no > 0) && (
+          <button className="btn" disabled={!liqline || !!busy} onClick={() => run("Claim", () => liqline!.pm.send.claimWinnings(crash.market))}>
+            Claim {usd((account.winningSide === 1 ? m.yes : m.no) / 1e6)}
+          </button>
+        )}
+      </div>
+      {(canProve || settleable) && <p className="text-xs text-zinc-500">Anyone can send these: our bot does too, but it does not have to be us.</p>}
+      {m.yes > 0 && <p className="text-xs text-zinc-500">You hold <span className="num">{(m.yes / 1e6).toFixed(2)}</span> YES.</p>}
+      {msg && <p className={`text-sm ${msg.ok ? "text-emerald-400" : "text-rose-400"}`}>{msg.text}{msg.sig && <> · <a href={explorer("tx", msg.sig)} target="_blank" rel="noreferrer">view</a></>}</p>}
+    </article>
+  );
+}
+
+function Alternatives({ p, strike, hedgeCost }: { p: PositionInput; strike: number; hedgeCost: number }) {
+  const reduced = { ...p, size: p.size * 0.7, collateral: p.collateral };
+  const liqReduced = liquidationPrice(reduced, p.margin);
+  const addCollateral = collateralForLiquidationAt(p, p.margin, strike);
+  return (
+    <div className="grid gap-2 text-sm sm:grid-cols-3">
+      <div className="rounded-md bg-zinc-950 p-3">
+        <p className="label">Buy cover</p>
+        <p className="num">{usd(hedgeCost)} spent</p>
+        <p className="text-xs text-zinc-500">Keep your position. Lost if SOL does not touch.</p>
+      </div>
+      <div className="rounded-md bg-zinc-950 p-3">
+        <p className="label">Cut size by 30%</p>
+        <p className="num">liquidation {liqReduced === null ? "none" : usd(liqReduced)}</p>
+        <ShowMath info={{ formula: "(0.7q·E − C) / (0.7q·(1 − m)), estimate", inputs: { q: p.size, E: p.entry, C: p.collateral, m: p.margin }, source: "your position" }} />
+      </div>
+      <div className="rounded-md bg-zinc-950 p-3">
+        <p className="label">Add collateral</p>
+        <p className="num">{usd(addCollateral)} more</p>
+        <p className="text-xs text-zinc-500">Moves liquidation to the strike (estimate). Locked, not spent.</p>
+        <ShowMath info={{ formula: "q·E − K·q·(1 − m) − C", inputs: { q: p.size, E: p.entry, K: strike, C: p.collateral, m: p.margin }, source: "your position" }} />
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,86 @@
+[
+  {
+    "group": "gate",
+    "label": "Create market (keeper is resolver)",
+    "signature": "4mvkgpigLMQq2qDbXcQ3mF1fES4Qbs8SbaDm8Bm8YigktjNgkxfYUPcxrKGPAXpT1FPAy65F61t4TMfqP9QUY8hR",
+    "time": 1796349411
+  },
+  {
+    "group": "gate",
+    "label": "Wallet A buys YES",
+    "signature": "wUWKNc51yTLCiQG864VuZDpbCkCCCiBxejd43FA1TPryhGR8n6yjhvgqhR4TCadruAEyCXYkfzvm2QyBr9ruVH3",
+    "time": 1796349415
+  },
+  {
+    "group": "gate",
+    "label": "Wallet B buys NO",
+    "signature": "tgbXCYHTMepPqtam2aWDfFNCgXBDdeUf7ZDuKW39qhvJrZSKhdZzCz4xGY3zsZn2fHoqQRYXScSd6Vz99xNhinf",
+    "time": 1796349420
+  },
+  {
+    "group": "gate",
+    "label": "Resolve YES",
+    "signature": "2LHTCdeUshpCQwAfM6idEf8cjCJckppHDsRQTDEKACDu5RzJqJdkNGkQ7YNi7F7uvS8p8KDErhaZy6q7QBuAjjaB",
+    "time": 1796349751
+  },
+  {
+    "group": "gate",
+    "label": "Winner A claims 19.11 USDC",
+    "signature": "4e1S4id4YPsZpNiAwwhnJSMGFerL5txV3VTdVaacLR8LTuAUWCj5s7gazFeY3bUmygeNHjC8FznszdwCxgEtwA8q",
+    "time": 1796349754
+  },
+  {
+    "group": "ownership",
+    "label": "A stranger settles it after the end",
+    "signature": "2niTEWMAHes84s4r4SiFyntZRnneSasKPsj4n41dpbts52M1GvK1jaQGFETtRZrhb6StyRjvDviaPWRTsC6ufCVE",
+    "time": 1796353418
+  },
+  {
+    "group": "touch",
+    "label": "Create market, strike $1000",
+    "signature": "2PY3VbU6vikP6oukpZHUEJQZAkCmFrQBDtTFg4j1ujfNAU2h5ctVqdEyNzKrUuijRVo32YjPMLWq1dpAT9fzJcEx",
+    "time": 1796354747
+  },
+  {
+    "group": "touch",
+    "label": "Create market, strike $1",
+    "signature": "5mCruFrmgvxc9JcDLSZXihk9X4qK6FkyaH7wKCLRRHLqFfM9quHJfbLwExiniCVxXJFGc61Wg7YxZ6T3HtxwATR6",
+    "time": 1796354749
+  },
+  {
+    "group": "touch",
+    "label": "A stranger proves the touch with a real Pyth price",
+    "signature": "23trqKzAcqdm3YkG2KXG2TgCryAZN1AQDjgKWUPK7XPMN72AktaVvTc7StcmRDQMDsSzEm52peziYdZPFi4VcvnA",
+    "time": 1796354768
+  },
+  {
+    "group": "touch",
+    "label": "Touched market settles YES",
+    "signature": "2Jv5X12hCKqUPFyyJGsk3oTRPb1C3DpPPjnZKoNC8gNBvbpXvQakv5y57EyKTUQLxd3PfQEyt6yrSPEuPXYENMUX",
+    "time": 1796355445
+  },
+  {
+    "group": "touch",
+    "label": "Untouched market settles NO",
+    "signature": "8JfrXuFtWx13Dt5AmYMJoQJi9VvJPU3FbJ9V6qrAJabanRvRZKUroM1ytTebYytMyakhKBpfVyKGfEsWk1i66bD",
+    "time": 1796355454
+  },
+  {
+    "group": "keeper",
+    "label": "Bot creates a 5% market from Pyth + CoinGecko",
+    "signature": "45ZbMEtSYLpdMqzGfsBw6KwBSmkhgGuDFFLKD6YYYdvpddx5DDY79unr8ZsyvJoVN5EVkUzzFbhDBdDGcSVjCdQk",
+    "time": 1796384342
+  },
+  {
+    "group": "keeper",
+    "label": "Bot settles it NO after the CoinGecko cross-check",
+    "signature": "2mmYVRJTFP5jWT1EWdjM8Zn6NvQgJ9x5hoYxudWe8CzL6i27tuuG7JbAycn5GZydAf7ao7JHXdaEoSu9WTkBggqJ",
+    "time": 1796385143
+  },
+  {
+    "group": "keeper",
+    "label": "Bot collects its pool money",
+    "signature": "cPnaGJgx3RCBkfmZcuobvVR2npeTcGwFS7XKTxDysitYJ3FLzXhPrrmX6TXiTrZ37Gengya1AUGBcU3gTdwUrY7",
+    "time": 1796385151
+  }
+]

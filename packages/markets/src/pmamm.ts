@@ -152,3 +152,25 @@ export async function fetchMarkets(
   };
   return ns.market.fetchMultiple(pdas);
 }
+
+/**
+ * Smallest USDC input (raw units) whose quote gives at least `sharesOut` (raw units) of YES or NO.
+ * Uses the exact quote above (fee and slippage included). Returns null if the pool cannot supply that many.
+ */
+export function usdcForShares(m: MarketAccount, side: "yes" | "no", sharesOut: number, now?: number): number | null {
+  const dir: SwapDirection = side === "yes" ? "usdcToYes" : "usdcToNo";
+  const out = (usdc: number) => quoteSwap(m, dir, usdc, now).out;
+  if (!(sharesOut > 0)) return 0;
+  let hi = Math.max(1000, sharesOut);
+  for (let i = 0; out(hi) < sharesOut; i++) {
+    if (i > 40) return null;
+    hi *= 2;
+  }
+  let lo = 0;
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (out(mid) >= sharesOut) hi = mid;
+    else lo = mid;
+  }
+  return hi;
+}

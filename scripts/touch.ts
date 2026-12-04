@@ -4,7 +4,7 @@ import { AnchorProvider, BN, Program, Wallet, type Idl } from "@anchor-lang/core
 import { getAssociatedTokenAddressSync, TOKEN_PROGRAM_ID, createAssociatedTokenAccountIdempotentInstruction } from "@solana/spl-token";
 import { ComputeBudgetProgram, Connection, Keypair, PublicKey, SystemProgram, SYSVAR_RENT_PUBKEY } from "@solana/web3.js";
 import { METAPLEX_PROGRAM_ID, PmAmmClient } from "@pm-amm/sdk";
-import { minOutput, quoteSwap } from "./vendor/pm-amm-helpers";
+import { minOutput, quoteSwap } from "../packages/markets/src/pmamm";
 
 const conn = new Connection(process.env.NEXT_PUBLIC_RPC_URL || "https://api.devnet.solana.com", {
   commitment: "confirmed",

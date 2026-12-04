@@ -10,7 +10,7 @@ import { AnchorProvider, Wallet } from "@anchor-lang/core";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { Connection, Keypair, PublicKey, SystemProgram, Transaction, sendAndConfirmTransaction } from "@solana/web3.js";
 import { PmAmmClient } from "@pm-amm/sdk";
-import { minOutput, quoteSwap, marketState } from "./vendor/pm-amm-helpers";
+import { minOutput, quoteSwap, marketState } from "../packages/markets/src/pmamm";
 
 const RPC = process.env.NEXT_PUBLIC_RPC_URL || "https://api.devnet.solana.com";
 const DEVNET_GENESIS = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";

@@ -56,3 +56,20 @@ describe("hedge", () => {
   it("no loss if strike is above entry", () => expect(c.hedgeShares(long(10, 80, 200), 90)).toBe(0));
   it("short needs no crash hedge", () => expect(c.hedgeShares(short(10, 100, 200), 90)).toBe(0));
 });
+
+describe("alternatives and payoff", () => {
+  it("collateral to push a long's liquidation to 80", () => {
+    // need: 10*100 - 80*10*0.95 = 240; has 200 -> add 40
+    const p = long(10, 100, 200);
+    expect(c.collateralForLiquidationAt(p, 0.05, 80)).toBeCloseTo(40);
+    expect(c.liquidationPrice({ ...p, collateral: 240 }, 0.05)).toBeCloseTo(80);
+  });
+  it("no extra collateral if already below", () => expect(c.collateralForLiquidationAt(long(10, 100, 500), 0.05, 80)).toBe(0));
+  it("short version", () => expect(c.collateralForLiquidationAt(short(10, 100, 200), 0.05, 120)).toBeCloseTo(1260 - 1200 + 0)); // 120*10*1.05-1000=260 -> +60
+  it("payoff: hedge pays below strike, loss capped at collateral", () => {
+    const pts = c.payoffCurve(long(10, 100, 200), 100, 95, 50, 5, -0.3, 0.3, 7); // prices 70,80,...,130
+    expect(pts.map((x) => x.price)).toEqual([70, 80, 90, 100, 110, 120, 130].map((v) => expect.closeTo(v, 9)));
+    expect(pts[0]).toMatchObject({ perp: -200, hedged: -155 }); // capped loss + 50 - 5
+    expect(pts[3]).toMatchObject({ perp: 0, hedged: -5 });
+  });
+});

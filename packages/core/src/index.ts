@@ -103,3 +103,25 @@ export function hedgeShares(p: Position, strike: number): number {
   checkPosition(p); positive(strike, "strike");
   return Math.min(p.collateral, Math.max(0, -pnl(p, strike)));
 }
+
+/** Collateral a long needs so its liquidation price sits at `target`. 0 if already enough. */
+export function collateralForLiquidationAt(p: Position, m: number, target: number): number {
+  checkPosition(p); checkMargin(m); positive(target, "target");
+  const need = p.side === "long"
+    ? p.size * p.entry - target * p.size * (1 - m)
+    : target * p.size * (1 + m) - p.size * p.entry;
+  return Math.max(0, need - p.collateral);
+}
+
+/** Perp PnL alone, and with a touch hedge, at a range of prices (for the payoff chart).
+ *  The hedge pays `shares` USDC if the price touches the strike at any time, even if it recovers;
+ *  the chart shows the case where the final price is the path's lowest point. */
+export function payoffCurve(p: Position, mark: number, strike: number, shares: number, cost: number, from = -0.3, to = 0.3, steps = 61) {
+  checkPosition(p); positive(mark, "mark"); positive(strike, "strike");
+  if (!(shares >= 0) || !(cost >= 0) || !(steps >= 2) || !(to > from)) throw new RangeError("bad curve input");
+  return Array.from({ length: steps }, (_, i) => {
+    const price = mark * (1 + from + ((to - from) * i) / (steps - 1));
+    const perp = Math.max(-p.collateral, pnl(p, price));
+    return { price, perp, hedged: perp + (price <= strike ? shares : 0) - cost };
+  });
+}
