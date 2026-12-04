@@ -1,7 +1,7 @@
 "use client";
 /**
  * One signer for the whole app: a browser wallet (Phantom, Solflare) or, on devnet only,
- * a test wallet kept in this browser and funded by the PREDICT faucet (idea from PREDICT's burner kit).
+ * a test wallet kept in this browser and funded by the PREDICT faucet (USDC) and our sponsor route (SOL for fees).
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import bs58 from "bs58";
@@ -66,18 +66,30 @@ function BurnerProvider({ children }: { children: ReactNode }) {
     }
     setStatus("funding");
     setMessage(null);
-    try {
-      const res = await fetch(FAUCET, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ wallet: kp.publicKey.toBase58(), role: "player" }) });
-      const body = (await res.json()) as { signature?: string; error?: string };
-      if (!res.ok) throw new Error(body.error ?? `faucet ${res.status}`);
-      if (body.signature) await connection.confirmTransaction(body.signature, "confirmed");
-      setStatus("ready");
-    } catch (e) {
-      // A refusal (for example one claim per hour) is fine if the wallet already has funds.
-      const usdc = await connection.getTokenAccountBalance((await import("@solana/spl-token")).getAssociatedTokenAddressSync(USDC, kp.publicKey)).then((b) => Number(b.value.uiAmount)).catch(() => 0);
-      setStatus(usdc > 0 ? "ready" : "error");
-      setMessage(`Faucet: ${e instanceof Error ? e.message : String(e)}`);
-    }
+    const wallet = kp.publicKey.toBase58();
+    const post = async (url: string, body: object, name: string) => {
+      try {
+        const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+        const out = (await res.json()) as { signature?: string; error?: string };
+        if (!res.ok) throw new Error(out.error ?? `${res.status}`);
+        if (out.signature) await connection.confirmTransaction(out.signature, "confirmed");
+        return null;
+      } catch (e) {
+        return `${name}: ${e instanceof Error ? e.message : String(e)}`;
+      }
+    };
+    // Test USDC from the PREDICT faucet, and a little SOL for fees from our sponsor route.
+    const errors = (await Promise.all([
+      post(FAUCET, { wallet, role: "player" }, "USDC faucet"),
+      post("/api/sponsor", { wallet }, "SOL for fees"),
+    ])).filter((m): m is string => m !== null);
+    // A refusal (for example one claim per hour) is fine if the wallet already has funds.
+    const [usdc, sol] = await Promise.all([
+      connection.getTokenAccountBalance((await import("@solana/spl-token")).getAssociatedTokenAddressSync(USDC, kp.publicKey)).then((b) => Number(b.value.uiAmount)).catch(() => 0),
+      connection.getBalance(kp.publicKey).catch(() => 0),
+    ]);
+    setStatus(usdc > 0 && sol > 0 ? "ready" : "error");
+    setMessage(errors.length ? errors.join(" · ") : null);
   }, [connection, keypair]);
 
   const stop = useCallback(() => setStatus((s) => (s === "off" ? s : "off")), []);
