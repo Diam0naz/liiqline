@@ -37,6 +37,12 @@ importers:
         specifier: ^3
         version: 3.2.7(@types/node@22.20.7)(tsx@4.23.15)
 
+  packages/data:
+    devDependencies:
+      vitest:
+        specifier: ^3
+        version: 3.2.7(@types/node@22.20.7)(tsx@4.23.15)
+
 packages:
 
   '@anchor-lang/borsh@1.2.2':
