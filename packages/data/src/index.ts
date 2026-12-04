@@ -77,3 +77,5 @@ export function solPerps(all: readonly PerpTicker[], nowMs: number, maxAgeSecs =
 export async function fetchSolPerps(cfg: CoinGeckoConfig, nowMs: number): Promise<PerpTicker[]> {
   return solPerps((await get(cfg, "/derivatives")) as PerpTicker[], nowMs);
 }
+
+export * from "./jupiter";
