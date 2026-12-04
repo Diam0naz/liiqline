@@ -10,6 +10,8 @@
   },
   "dependencies": {
     "@anchor-lang/core": "^1.0.1",
+    "@anthropic-ai/sdk": "1.12.0",
+    "@google/genai": "3.6.1",
     "@liqline/core": "workspace:*",
     "@liqline/data": "workspace:*",
     "@liqline/markets": "workspace:*",
@@ -24,7 +26,8 @@
     "bs58": "^6",
     "next": "^16.5.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "server-only": "^0.0.1"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",

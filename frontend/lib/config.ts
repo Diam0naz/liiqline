@@ -13,5 +13,9 @@ export const OUR_WALLETS = [
   "5DNEAuCahCkZBh729bgERWQ5dBtw4hi3DZYSrQf7KCzs",
 ];
 
+/** The keeper bot's wallet and the devnet SOL sponsor's wallet, watched on the Monitor page. */
+export const KEEPER_ADDRESS = "5WJJj25oZ6H2Xjf5c3JDDyVSnLuAMWhEmoF9JUuDdLW8";
+export const SPONSOR_ADDRESS = "6YnQk68qXCHznHcAo9hg4EpXFVmCDi44qKCgf7qhx2PU";
+
 export const explorer = (kind: "tx" | "account", id: string) =>
   `https://solscan.io/${kind}/${id}${IS_DEVNET ? "?cluster=devnet" : ""}`;

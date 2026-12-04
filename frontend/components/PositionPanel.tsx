@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Side } from "@liqline/core";
 import { usd } from "./ShowMath";
 
@@ -24,6 +24,10 @@ export function PositionPanel({ value, onChange, defaultWallet }: { value: Posit
   const [wallet, setWallet] = useState(defaultWallet ?? "");
   const [found, setFound] = useState<JupiterPosition[] | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+  // Keep the boxes in step when the position is set from elsewhere (the assistant).
+  useEffect(() => {
+    if (value?.source === "manual") setForm({ side: value.side, size: String(value.size), entry: String(value.entry), collateral: String(value.collateral), margin: String(Math.round(value.margin * 10000) / 100) });
+  }, [value]);
 
   const useManual = () => {
     const p = { side: form.side, size: Number(form.size), entry: Number(form.entry), collateral: Number(form.collateral), margin: Number(form.margin) / 100 };

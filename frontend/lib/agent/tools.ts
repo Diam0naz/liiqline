@@ -1,0 +1,305 @@
+import "server-only";
+
+import { Connection, PublicKey } from "@solana/web3.js";
+import { getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { PmAmmClient, type MarketAccount } from "@pm-amm/sdk";
+import { hedgeShares, liquidationDistance, liquidationPrice, shock, touchFrequency, type Position } from "@liqline/core";
+import { fetchJupiterSolPositions, hourlyPrices } from "@liqline/data";
+import { CLUSTERS, GRACE_SECS, PM_AMM, fetchMarkets, listCrashMarkets, marketState, readPythSol, usdcForShares, type Cluster, type CrashMarket } from "@liqline/markets";
+import type { ActionKind, AgentAction, AgentUiStep, ChatContext, Page, PositionShape, Section } from "./types";
+
+/**
+ * The assistant's tools, in a provider-neutral shape (each model adapter converts them). Ported from Rift.
+ * Read tools return live data. Action tools never send anything: they become proposal cards the person
+ * presses and signs in their own wallet. UI tools move the page or fill the position form.
+ */
+
+export interface ToolDef {
+  name: string;
+  description: string;
+  parameters: { type: "object"; properties: Record<string, unknown>; required: string[]; additionalProperties: false };
+}
+
+export interface ToolContext {
+  context: ChatContext;
+  actions: AgentAction[];
+  ui: AgentUiStep[];
+  /** Loaded once per turn, on first use. */
+  cache: { markets?: Loaded[] };
+}
+
+interface Loaded { crash: CrashMarket; account: MarketAccount | null; name: string }
+
+const num = (description: string) => ({ type: "number", description });
+const str = (description: string) => ({ type: "string", description });
+const obj = (properties: Record<string, unknown>, required: string[]): ToolDef["parameters"] => ({ type: "object", properties, required, additionalProperties: false });
+const positionProps = {
+  side: { type: "string", enum: ["long", "short"] },
+  size: num("Position size in SOL"),
+  entry: num("Entry price in USD"),
+  collateral: num("Collateral in USD"),
+  margin: num("Maintenance margin as a fraction, e.g. 0.01 for 1%. Use 0.01 if unknown."),
+};
+
+export const TOOLS: ToolDef[] = [
+  { name: "get_sol_price", description: "Live SOL/USD price from Pyth, the price that settles every market, with its confidence and age.", parameters: obj({}, []) },
+  { name: "list_markets", description: "Every crash market: question, strike, how far SOL is above the strike, YES price (the market's odds of a touch), pool size, time left, and whether it was touched or settled.", parameters: obj({}, []) },
+  { name: "get_wallet", description: "The person's wallet: USDC and SOL, YES/NO shares in each market, and anything they can claim. Uses the wallet the app is connected to.", parameters: obj({}, []) },
+  { name: "get_position", description: "The SOL perp position the person entered on the app page, if any.", parameters: obj({}, []) },
+  {
+    name: "analyze_position",
+    description: "Risk for a SOL perp position at the live Pyth price: liquidation price and distance, what each open market's strike would do to it, and how many YES shares would offset the loss at that strike, with the cost.",
+    parameters: obj(positionProps, ["side", "size", "entry", "collateral", "margin"]),
+  },
+  { name: "load_jupiter_positions", description: "Open SOL perp positions on Jupiter Perps (mainnet, read-only) for a wallet address.", parameters: obj({ wallet: str("Solana wallet address") }, ["wallet"]) },
+  { name: "get_touch_history", description: "How often SOL fell 5% and 10% within 24 hours over the last year, from hourly CoinGecko prices. Hourly data misses quick drops, so the real rate is likely higher.", parameters: obj({}, []) },
+  { name: "quote_cover", description: "Exact cost in USDC to buy a number of YES shares in a market now, fees and price impact included.", parameters: obj({ market: str("Market address"), shares: num("YES shares, each pays 1 USDC on a touch") }, ["market", "shares"]) },
+  {
+    name: "navigate",
+    description: "Move the person to a page, and optionally a section of the app page. Pages: / (home), /app (position, risk, cover), /monitor (live dashboard), /proof (every market and transaction), /privacy.",
+    parameters: obj({ page: { type: "string", enum: ["/", "/app", "/monitor", "/proof", "/privacy"] }, section: { type: "string", enum: ["position", "risk", "cover", "none"] } }, ["page", "section"]),
+  },
+  { name: "fill_position", description: "Fill the app's position form with a position the person described, so the risk card shows it. Only when they ask or agree.", parameters: obj(positionProps, ["side", "size", "entry", "collateral", "margin"]) },
+  { name: "propose_buy_cover", description: "Propose buying YES shares in an open market. Shows a button; nothing happens until the person presses it and signs.", parameters: obj({ market: str("Market address"), shares: num("YES shares to buy") }, ["market", "shares"]) },
+  { name: "propose_cash_out", description: "Propose selling all the person's YES shares in a market back to the pool.", parameters: obj({ market: str("Market address") }, ["market"]) },
+  { name: "propose_prove_crash", description: "Propose proving a crash: only when the live Pyth price is at or below an open market's strike.", parameters: obj({ market: str("Market address") }, ["market"]) },
+  { name: "propose_settle", description: "Propose settling a market that ended at least 5 minutes ago. Anyone can do this.", parameters: obj({ market: str("Market address") }, ["market"]) },
+  { name: "propose_claim", description: "Propose claiming winnings from a settled market.", parameters: obj({ market: str("Market address") }, ["market"]) },
+];
+
+// ---------------------------------------------------------------- chain access
+
+const cluster = () => (process.env.NEXT_PUBLIC_CLUSTER || "devnet") as Cluster;
+let conn: Connection | null = null;
+function connection(): Connection {
+  const rpc = process.env.KEEPER_RPC_URL || process.env.NEXT_PUBLIC_RPC_URL;
+  if (!rpc) throw new Error("no RPC configured on the server");
+  return (conn ??= new Connection(rpc, "confirmed"));
+}
+const pm = () => PmAmmClient.readOnly(connection(), PM_AMM, CLUSTERS[cluster()].usdc);
+
+async function markets(ctx: ToolContext): Promise<Loaded[]> {
+  if (ctx.cache.markets) return ctx.cache.markets;
+  const crashes = await listCrashMarkets(connection());
+  const accounts = await fetchMarkets(pm(), crashes.map((c) => c.market));
+  ctx.cache.markets = crashes.map((crash, i) => {
+    const account = accounts[i] ?? null;
+    return { crash, account, name: account ? Buffer.from(account.name).toString("utf8").replace(/\0+$/, "") : "" };
+  });
+  return ctx.cache.markets;
+}
+
+async function findMarket(ctx: ToolContext, address: string): Promise<Loaded> {
+  const m = (await markets(ctx)).find((x) => x.crash.market.toBase58() === address);
+  if (!m || !m.account) throw new Error(`No Liqline market at ${address}. Call list_markets for the addresses.`);
+  return m;
+}
+
+const now = () => Math.floor(Date.now() / 1000);
+const r2 = (v: number) => Math.round(v * 100) / 100;
+const pctText = (v: number) => `${(v * 100).toFixed(2)}%`;
+
+function describe(m: Loaded, price: number) {
+  const t = now();
+  const s = m.account ? marketState(m.account, t) : null;
+  return {
+    market: m.crash.market.toBase58(),
+    name: m.name,
+    strike_usd: r2(m.crash.strike),
+    sol_above_strike: pctText((price - m.crash.strike) / price),
+    yes_price: s && !m.account?.resolved ? pctText(s.price) : null,
+    status: m.account?.resolved ? `settled ${s?.winner?.toUpperCase()}` : m.crash.touched ? "touched: YES will win" : t < m.crash.endTs ? "open" : t < m.crash.endTs + GRACE_SECS ? "ended, settle opens soon" : "ended, ready to settle",
+    ends_at: new Date(m.crash.endTs * 1000).toISOString(),
+    minutes_left: Math.max(0, Math.round((m.crash.endTs - t) / 60)),
+  };
+}
+
+function wallet(ctx: ToolContext): PublicKey {
+  if (!ctx.context.wallet) throw new Error("No wallet is active. Ask the person to connect a wallet or press “Try with a test wallet”.");
+  return new PublicKey(ctx.context.wallet);
+}
+
+function asPosition(a: Record<string, unknown>): Position & { margin: number } {
+  const p = { side: a.side === "short" ? "short" as const : "long" as const, size: Number(a.size), entry: Number(a.entry), collateral: Number(a.collateral), margin: Number(a.margin ?? 0.01) };
+  if (!(p.size > 0 && p.entry > 0 && p.collateral > 0 && p.margin >= 0 && p.margin < 1)) throw new Error("Size, entry and collateral must be above zero, and margin between 0 and 1.");
+  return p;
+}
+
+let touchCache: { at: number; body: unknown } | null = null;
+
+// ---------------------------------------------------------------- tool runner
+
+export async function runTool(name: string, args: Record<string, unknown>, ctx: ToolContext): Promise<unknown> {
+  try {
+    switch (name) {
+      case "get_sol_price": {
+        const p = await readPythSol(connection());
+        return { price_usd: r2(p.price), confidence_usd: Number(p.conf.toFixed(4)), seconds_old: now() - p.publishTime, source: "Pyth SOL/USD on-chain" };
+      }
+      case "list_markets": {
+        const price = (await readPythSol(connection())).price;
+        const all = (await markets(ctx)).slice().reverse().slice(0, 10).map((m) => describe(m, price));
+        return { sol_price_usd: r2(price), markets: all, note: "Newest first. YES pays 1 USDC per share if SOL touches the strike before the end." };
+      }
+      case "get_wallet": {
+        const owner = wallet(ctx);
+        const c = connection(), usdc = CLUSTERS[cluster()].usdc, client = pm();
+        const list = await markets(ctx);
+        const keys = [getAssociatedTokenAddressSync(usdc, owner), ...list.flatMap((m) => [getAssociatedTokenAddressSync(client.yesMint(m.crash.market), owner), getAssociatedTokenAddressSync(client.noMint(m.crash.market), owner)])];
+        const [infos, lamports] = await Promise.all([c.getMultipleParsedAccounts(keys), c.getBalance(owner)]);
+        const amount = (i: number) => {
+          const d = infos.value[i]?.data;
+          return d && "parsed" in d ? Number((d.parsed as { info: { tokenAmount: { amount: string } } }).info.tokenAmount.amount) / 1e6 : 0;
+        };
+        const holdings = list.map((m, i) => ({ m, yes: amount(1 + 2 * i), no: amount(2 + 2 * i) })).filter((h) => h.yes > 0 || h.no > 0).map(({ m, yes, no }) => {
+          const won = m.account?.resolved ? (m.account.winningSide === 1 ? yes : no) : 0;
+          return { market: m.crash.market.toBase58(), name: m.name, yes_shares: r2(yes), no_shares: r2(no), settled: !!m.account?.resolved, claimable_usdc: r2(won) };
+        });
+        return { wallet: owner.toBase58(), kind: ctx.context.walletKind, usdc: r2(amount(0)), sol: Number((lamports / 1e9).toFixed(4)), holdings };
+      }
+      case "get_position":
+        return ctx.context.position ?? { none: "No position entered yet. Ask for side, size in SOL, entry price and collateral, or offer to load it from Jupiter Perps." };
+      case "analyze_position": {
+        const p = asPosition(args);
+        const price = (await readPythSol(connection())).price;
+        const liq = liquidationPrice(p, p.margin);
+        const open = (await markets(ctx)).filter((m) => m.account && !m.account.resolved && now() < m.crash.endTs);
+        return {
+          sol_price_usd: r2(price),
+          liquidation_price_usd: liq === null ? "none (cannot be liquidated by price)" : r2(liq),
+          distance_to_liquidation: liq === null ? null : pctText(liquidationDistance(price, liq)),
+          estimate_note: "Isolated-margin estimate without fees. A venue's own liquidation price is more exact.",
+          crash_10pct: (() => { const s = shock(p, price, -0.1, p.margin); return { pnl_usd: r2(s.pnl), liquidated: s.liquidated }; })(),
+          markets: open.map((m) => {
+            const change = m.crash.strike / price - 1;
+            const s = shock(p, price, change, p.margin);
+            const shares = hedgeShares(p, m.crash.strike);
+            const raw = shares > 0 ? usdcForShares(m.account!, "yes", Math.ceil(shares * 1e6)) : 0;
+            return {
+              market: m.crash.market.toBase58(), strike_usd: r2(m.crash.strike),
+              at_strike: { pnl_usd: r2(s.pnl), liquidated: s.liquidated },
+              shares_to_offset_loss: r2(shares),
+              cost_usdc: raw === null ? "the pool is too small for that many shares" : r2(raw / 1e6),
+            };
+          }),
+        };
+      }
+      case "load_jupiter_positions": {
+        const w = String(args.wallet ?? "").trim();
+        new PublicKey(w);
+        const found = await fetchJupiterSolPositions(w);
+        return found.length ? { positions: found.map((p) => ({ side: p.side, size_sol: p.size, entry_usd: r2(p.entry), collateral_usd: r2(p.collateral), venue_liquidation_usd: r2(p.venueLiquidationPrice), leverage: r2(p.leverage) })) } : { positions: [], note: "No open SOL positions on Jupiter Perps for this wallet." };
+      }
+      case "get_touch_history": {
+        if (touchCache && Date.now() - touchCache.at < 3_600_000) return touchCache.body;
+        const base = process.env.COINGECKO_API_BASE, key = process.env.COINGECKO_API_KEY;
+        if (!base || !key) return { error: "CoinGecko is not configured on the server." };
+        const h = await hourlyPrices({ base, key }, 365, Date.now());
+        const rate = (k: number) => { const t = touchFrequency(h.prices, k); return { share_of_days: pctText(t.freq), windows: t.windows, hits: t.hits }; };
+        const body = { drop_5pct_within_24h: rate(0.05), drop_10pct_within_24h: rate(0.1), source: "Data by CoinGecko, hourly prices, last 365 days", note: "Hourly prices miss quick drops, so the real rate is likely higher." };
+        touchCache = { at: Date.now(), body };
+        return body;
+      }
+      case "quote_cover": {
+        const m = await findMarket(ctx, String(args.market));
+        const shares = Number(args.shares);
+        if (!(shares > 0)) throw new Error("shares must be above zero");
+        const raw = usdcForShares(m.account!, "yes", Math.ceil(shares * 1e6));
+        if (raw === null) return { error: "The pool is too small to supply that many shares. Try fewer." };
+        const price = marketState(m.account!).price;
+        return { shares, cost_usdc: r2(raw / 1e6), pays_if_touched_usdc: shares, average_price: pctText(raw / 1e6 / shares), market_price_now: pctText(price), note: "Includes the 2% fee and price impact." };
+      }
+      case "navigate": {
+        const page = args.page as Page, section = args.section === "none" ? undefined : (args.section as Section);
+        ctx.ui.push({ type: "navigate", page, section });
+        return { done: `Moved to ${page}${section ? `#${section}` : ""}.` };
+      }
+      case "fill_position": {
+        const p = asPosition(args);
+        const position: PositionShape = { side: p.side, size: p.size, entry: p.entry, collateral: p.collateral, margin: p.margin };
+        ctx.ui.push({ type: "set_position", position }, { type: "navigate", page: "/app", section: "risk" });
+        return { done: "Filled the position form and opened the risk card." };
+      }
+      case "propose_buy_cover":
+      case "propose_cash_out":
+      case "propose_prove_crash":
+      case "propose_settle":
+      case "propose_claim":
+        return await propose(name.replace("propose_", "") as ActionKind, args, ctx);
+      default:
+        return { error: `Unknown tool ${name}` };
+    }
+  } catch (e) {
+    return { error: e instanceof Error ? e.message.split("api-key=")[0] : String(e) };
+  }
+}
+
+/** Check the action makes sense now, then hand it to the browser as a button. */
+async function propose(kind: ActionKind, args: Record<string, unknown>, ctx: ToolContext) {
+  const m = await findMarket(ctx, String(args.market));
+  const a = m.account!, t = now(), label = m.name || m.crash.market.toBase58().slice(0, 8);
+  let summary: string;
+  let shares: number | undefined;
+  switch (kind) {
+    case "buy_cover": {
+      shares = Number(args.shares);
+      if (!(shares > 0)) throw new Error("shares must be above zero");
+      if (a.resolved || t >= m.crash.endTs) throw new Error("This market has ended. Pick an open one.");
+      const raw = usdcForShares(a, "yes", Math.ceil(shares * 1e6));
+      if (raw === null) throw new Error("The pool is too small for that many shares.");
+      summary = `Buy ${shares} YES shares in “${label}” for about ${r2(raw / 1e6)} USDC. Pays ${shares} USDC if SOL touches $${r2(m.crash.strike)}.`;
+      break;
+    }
+    case "cash_out": {
+      if (a.resolved) throw new Error("This market has settled: claim instead.");
+      summary = `Sell all your YES shares in “${label}” back to the pool. The app shows the exact amount before you sign.`;
+      break;
+    }
+    case "prove_crash": {
+      const p = await readPythSol(connection());
+      if (m.crash.touched) throw new Error("This crash is already proven.");
+      if (p.price > m.crash.strike) throw new Error(`SOL is $${r2(p.price)}, above the $${r2(m.crash.strike)} strike. Nothing to prove yet.`);
+      if (t > m.crash.endTs) throw new Error("The market has ended, so a new price can't count.");
+      summary = `Prove the crash in “${label}” with the live Pyth price ($${r2(p.price)}). The market will then settle YES.`;
+      break;
+    }
+    case "settle": {
+      if (a.resolved) throw new Error("Already settled.");
+      if (t < m.crash.endTs + GRACE_SECS) throw new Error(`Settling opens 5 minutes after the end, at ${new Date((m.crash.endTs + GRACE_SECS) * 1000).toISOString()}.`);
+      summary = `Settle “${label}”: ${m.crash.touched ? "YES wins (the crash was proven)" : "NO wins (no crash was proven)"}.`;
+      break;
+    }
+    case "claim": {
+      if (!a.resolved) throw new Error("Not settled yet. Settle it first.");
+      summary = `Claim your winnings from “${label}”.`;
+      break;
+    }
+  }
+  const action: AgentAction = { id: `${kind}-${ctx.actions.length}-${Date.now()}`, kind, market: m.crash.market.toBase58(), shares, summary };
+  ctx.actions.push(action);
+  return { proposed: summary, note: "Shown to the person as a button. Nothing happens until they press it and sign." };
+}
+
+export function systemPrompt(context: ChatContext): string {
+  return `You are Liqline's assistant, inside the Liqline web app. ${cluster() === "devnet" ? "The app runs on Solana devnet with test money that has no value." : "The app runs on Solana mainnet with real USDC."}
+
+What Liqline does:
+- Shows a SOL perp trader how close they are to liquidation (liquidation price, distance, a shock simulator).
+- Sells one-day crash cover: YES shares in a PREDICT pm-AMM market “Will SOL touch the strike (usually 5% below the start price) before the end?”. Each YES pays 1 USDC on a touch, nothing otherwise.
+- Our Solana program settles each market from signed Pyth prices. Anyone can prove a crash or settle; a keeper bot does it too, checking every hour, so a very quick drop can be missed and the market would settle NO.
+- People can sell (cash out) shares at any time before settlement, at the pool's price.
+
+Pages: / home · /app position, risk and cover (sections: position, risk, cover) · /monitor live dashboard · /proof every market and transaction · /privacy.
+
+How you work:
+- Always read live data with tools before giving numbers. Never invent prices, balances or odds.
+- Help people find their way: when they ask where something is, or what to do next, use navigate.
+- For portfolio help, read their position and wallet, then explain their risk in plain words: liquidation price, how far away it is, what the strike would do, and what cover would cost and pay.
+- You may suggest a cover size from analyze_position and explain the trade-off: cover costs money and pays nothing if SOL doesn't touch the line; a small pool makes big orders expensive. Give the numbers and let them decide. Don't pressure, and don't promise outcomes.
+- Actions are proposals: propose_* tools show a button the person presses and signs. Say “I've added a button to …”, never “I've done …”. Only propose what they asked for or agreed to.
+- This is information about this app, not financial advice. Say so briefly if they ask what they should do with real money.
+- Never ask for, or accept, seed phrases or private keys. If someone shares one, tell them to treat it as exposed and move their funds.
+- Keep answers short and concrete. Plain words, short sentences. Use a list only when it helps.
+
+Now: page ${context.page}. ${context.wallet ? `Active ${context.walletKind === "test" ? "test wallet" : "wallet"}: ${context.wallet}.` : "No wallet is active."} ${context.position ? "A position is entered on the app page (get_position)." : "No position is entered yet."}`;
+}
