@@ -51,7 +51,7 @@ export function PositionPanel({ value, onChange, defaultWallet }: { value: Posit
 
   return (
     <section className="card space-y-4">
-      <h2 className="text-lg font-semibold">1. Your SOL perp position</h2>
+      <h2 className="text-2xl">1. Your SOL perp position</h2>
 
       <div className="space-y-2">
         <p className="label">Load from Jupiter Perps (mainnet, read-only)</p>
@@ -81,13 +81,13 @@ export function PositionPanel({ value, onChange, defaultWallet }: { value: Posit
           <input className="input" inputMode="decimal" placeholder="Margin %" value={form.margin} onChange={set("margin")} title="Maintenance margin: check your venue. Only used for the estimate." />
         </div>
         <button className="btn-ghost" onClick={useManual}>Use this position</button>
-        <p className="text-xs text-zinc-500">Margin % is the maintenance margin. Check your venue: it is only used when the venue's own liquidation price is not available.</p>
+        <p className="text-xs text-faint">Margin % is the maintenance margin. Check your venue: it is only used when the venue's own liquidation price is not available.</p>
       </div>
 
-      {status && <p className="text-sm text-amber-300">{status}</p>}
+      {status && <p className="text-sm text-amber-dark">{status}</p>}
       {value && (
-        <p className="text-sm text-zinc-400">
-          Using: <span className="text-zinc-100">{value.side} {value.size.toFixed(3)} SOL @ {usd(value.entry)}, collateral {usd(value.collateral)}</span>{" "}
+        <p className="text-sm text-muted">
+          Using: <span className="text-ink">{value.side} {value.size.toFixed(3)} SOL @ {usd(value.entry)}, collateral {usd(value.collateral)}</span>{" "}
           ({value.source === "jupiter" ? "Jupiter Perps" : "entered by hand"})
         </p>
       )}

@@ -19,7 +19,7 @@ export function RiskCard({ p, pyth, funding, fundingAt }: { p: PositionInput; py
 
   return (
     <section className="card space-y-5">
-      <h2 className="text-lg font-semibold">2. Your risk</h2>
+      <h2 className="text-2xl">2. Your risk</h2>
       <div className="grid gap-4 sm:grid-cols-3">
         <div>
           <p className="label">SOL price</p>
@@ -47,11 +47,11 @@ export function RiskCard({ p, pyth, funding, fundingAt }: { p: PositionInput; py
           <p className="label">Shock simulator</p>
           <p className="num text-sm">SOL {move > 0 ? "+" : ""}{move}% → {usd(s.price)}</p>
         </div>
-        <input type="range" min={-30} max={30} value={move} onChange={(e) => setMove(Number(e.target.value))} className="w-full accent-emerald-500" />
+        <input type="range" min={-30} max={30} value={move} onChange={(e) => setMove(Number(e.target.value))} className="w-full accent-[#00c08b]" />
         <div className="grid grid-cols-3 gap-2 text-sm">
-          <p>PnL <span className={`num ${s.pnl < 0 ? "text-rose-400" : "text-emerald-400"}`}>{usd(s.pnl)}</span></p>
+          <p>PnL <span className={`num ${s.pnl < 0 ? "text-rose-dark" : "text-mint-dark"}`}>{usd(s.pnl)}</span></p>
           <p>Equity <span className="num">{usd(s.equity)}</span></p>
-          <p>{s.liquidated ? <span className="font-semibold text-rose-400">Liquidated</span> : <span className="text-emerald-400">Survives</span>}</p>
+          <p>{s.liquidated ? <span className="font-semibold text-rose-dark">Liquidated</span> : <span className="text-mint-dark">Survives</span>}</p>
         </div>
         <ShowMath info={{ formula: "PnL = ±q·(P′ − E); liquidated if C + PnL ≤ m·q·P′ (estimate, isolated margin)", inputs: { "P′": s.price, q: p.size, E: p.entry, C: p.collateral, m: p.margin }, source: "Pyth price, your position" }} />
       </div>
@@ -64,13 +64,13 @@ export function RiskCard({ p, pyth, funding, fundingAt }: { p: PositionInput; py
               Median <span className="num">{funding.median}</span> across {funding.venues.length} venues, as CoinGecko reports it.
               <ShowMath info={{ formula: "median of each venue's funding_rate", inputs: Object.fromEntries(funding.venues.map((v) => [`${v.market} ${v.symbol}`, v.rate])), source: "CoinGecko /derivatives", at: fundingAt }} />
             </p>
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs text-faint">
               CoinGecko gives the rate rounded and without its interval, so we do not turn it into a daily cost. Most of these venues charge every 8 hours, in percent.
               Jupiter Perps has no funding: it charges a borrow fee instead.
             </p>
           </>
         ) : (
-          <p className="text-sm text-zinc-500">Funding data unavailable.</p>
+          <p className="text-sm text-faint">Funding data unavailable.</p>
         )}
       </div>
     </section>

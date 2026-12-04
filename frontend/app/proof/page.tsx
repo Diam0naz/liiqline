@@ -33,13 +33,13 @@ export default function Proof() {
     <>
       <section className="space-y-2 pt-2">
         <h1 className="text-3xl font-bold">Proof &amp; stats</h1>
-        <p className="text-zinc-400">Everything here is read from the chain or links to it. Click any transaction to check it yourself.</p>
+        <p className="text-muted">Everything here is read from the chain or links to it. Click any transaction to check it yourself.</p>
       </section>
 
       <section className="card space-y-3">
-        <h2 className="text-lg font-semibold">Usage{stats && <span className="text-sm font-normal text-zinc-500"> · {stats.cluster} · read {time(stats.at / 1000)}</span>}</h2>
-        {error && <p className="text-sm text-rose-400">{error}</p>}
-        {!stats && !error && <p className="text-sm text-zinc-500">Reading the chain…</p>}
+        <h2 className="text-2xl">Usage{stats && <span className="text-sm font-normal text-faint"> · {stats.cluster} · read {time(stats.at / 1000)}</span>}</h2>
+        {error && <p className="text-sm text-rose-dark">{error}</p>}
+        {!stats && !error && <p className="text-sm text-faint">Reading the chain…</p>}
         {stats && (
           <>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
@@ -49,26 +49,26 @@ export default function Proof() {
               <Stat label="Volume" value={usd(stats.totals.volume)} />
               <Stat label="Fees (2%)" value={usd(stats.totals.fees)} />
             </div>
-            <p className="text-sm text-zinc-400">
+            <p className="text-sm text-muted">
               Not counting our own keeper and test wallets: <span className="num">{outside.length}</span> trades from <span className="num">{outsideWallets.size}</span> wallets,
               volume <span className="num">{usd(outside.reduce((s, t) => s + t.volume, 0))}</span>.
             </p>
-            <p className="text-xs text-zinc-500">Volume = USDC in or out of each pool's vault per swap (buys: vault change ÷ 0.98). Fees = 2% of that, half to PREDICT, half to our program.</p>
+            <p className="text-xs text-faint">Volume = USDC in or out of each pool's vault per swap (buys: vault change ÷ 0.98). Fees = 2% of that, half to PREDICT, half to our program.</p>
           </>
         )}
       </section>
 
       <section className="card space-y-3">
-        <h2 className="text-lg font-semibold">Replay: every market</h2>
-        <p className="text-sm text-zinc-400">Rule: YES if anyone proved a signed Pyth SOL/USD price at or below the strike, published between start and end. Otherwise NO. Settled by anyone after the end plus 5 minutes.</p>
+        <h2 className="text-2xl">Replay: every market</h2>
+        <p className="text-sm text-muted">Rule: YES if anyone proved a signed Pyth SOL/USD price at or below the strike, published between start and end. Otherwise NO. Settled by anyone after the end plus 5 minutes.</p>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className="text-xs text-zinc-500">
+            <thead className="text-xs text-faint">
               <tr><th className="py-2 pr-3">Market</th><th className="pr-3">Strike</th><th className="pr-3">Window</th><th className="pr-3">Start price</th><th className="pr-3">Trades</th><th className="pr-3">Touch proof</th><th>Result</th></tr>
             </thead>
             <tbody>
               {stats?.markets.slice().reverse().map((m) => (
-                <tr key={m.market} className="border-t border-zinc-800 align-top">
+                <tr key={m.market} className="border-t-2 border-ink/15 align-top">
                   <td className="py-2 pr-3"><a href={explorer("account", m.market)} target="_blank" rel="noreferrer">{m.name || short(m.market)}</a></td>
                   <td className="num pr-3">{usd(m.strike)}</td>
                   <td className="pr-3 text-xs">{time(m.startTs)}<br />to {time(m.endTs)}</td>
@@ -86,12 +86,12 @@ export default function Proof() {
       </section>
 
       <section className="card space-y-3">
-        <h2 className="text-lg font-semibold">Test runs on devnet</h2>
-        <p className="text-sm text-zinc-400">Each link is a real transaction from our test scripts in the repo. We checked every one on devnet before listing it.</p>
+        <h2 className="text-2xl">Test runs on devnet</h2>
+        <p className="text-sm text-muted">Each link is a real transaction from our test scripts in the repo. We checked every one on devnet before listing it.</p>
         <ul className="space-y-1 text-sm">
           {evidence.map((e) => (
             <li key={e.signature} className="flex flex-wrap gap-x-3">
-              <span className="w-20 text-zinc-500">{e.group}</span>
+              <span className="w-20 text-faint">{e.group}</span>
               <span className="flex-1">{e.label}</span>
               <a href={explorer("tx", e.signature)} target="_blank" rel="noreferrer" className="num">{short(e.signature)}</a>
             </li>
@@ -99,18 +99,18 @@ export default function Proof() {
         </ul>
         <div className="space-y-1 text-sm">
           <p className="font-semibold">Refused, as they should be</p>
-          <p className="text-zinc-400">
+          <p className="text-muted">
             A stranger creating a market · a fake price account · a price from before the start · a price above the strike · settling early ·
             settling during the 5-minute wait · a price from after the end · the keeper picking the result directly · settling twice ·
             sending fees to a stranger.
           </p>
-          <p className="text-xs text-zinc-500">Refused transactions never land on-chain, so there is nothing to link. To rerun them, see scripts/touch.ts and scripts/ownership.ts in the repo.</p>
+          <p className="text-xs text-faint">Refused transactions never land on-chain, so there is nothing to link. To rerun them, see scripts/touch.ts and scripts/ownership.ts in the repo.</p>
         </div>
       </section>
 
-      <section className="card space-y-2 text-sm text-zinc-400">
-        <h2 className="text-lg font-semibold text-zinc-100">What we do not claim</h2>
-        <ul className="list-disc space-y-1 pl-5">
+      <section className="card space-y-2 text-sm text-muted">
+        <h2 className="text-2xl text-ink">What we do not claim</h2>
+        <ul className="squares space-y-2">
           <li>Our bot watches Pyth in hourly runs. A quick drop while no one is watching cannot be proven later, and the market would settle NO.</li>
           <li>The PREDICT program can be upgraded by one key. So can ours, today.</li>
           <li>The starting price uses hourly CoinGecko data, which misses quick drops.</li>

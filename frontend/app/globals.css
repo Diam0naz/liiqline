@@ -1,29 +1,77 @@
 @import "tailwindcss";
 
+/* Bold, flat style: cream page, black outlines, hard offset shadows, bright accents. */
+@theme {
+  --color-cream: #fff9e8;
+  --color-ink: #000000;
+  --color-muted: #6f6b66;
+  --color-faint: #8a857e;
+  --color-mint: #00c08b;
+  --color-mint-dark: #007a58;
+  --color-sun: #ffd166;
+  --color-rose: #ff8fa3;
+  --color-rose-dark: #c4234b;
+  --color-sky: #8bd7ff;
+  --color-amber-dark: #8a5a00;
+  --font-display: var(--font-syne), system-ui, sans-serif;
+  --font-sans: var(--font-jakarta), system-ui, sans-serif;
+}
+
+@layer base {
 :root {
-  color-scheme: dark;
+  color-scheme: light;
 }
 body {
-  @apply bg-zinc-950 text-zinc-100 antialiased;
+  @apply bg-cream font-sans text-ink antialiased;
 }
+h1, h2, h3 {
+  @apply font-display font-extrabold tracking-tight;
+}
+}
+
+@layer components {
 .card {
-  @apply rounded-xl border border-zinc-800 bg-zinc-900/60 p-5;
+  @apply rounded-xl border-2 border-ink bg-white p-5 shadow-[6px_6px_0_0_#000];
 }
 .btn {
-  @apply rounded-lg bg-emerald-500 px-4 py-2 text-sm font-semibold text-zinc-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:bg-zinc-700 disabled:text-zinc-400;
+  @apply rounded-lg border-2 border-ink bg-mint px-4 py-2 text-sm font-bold text-ink shadow-[4px_4px_0_0_#000] transition-transform hover:-translate-x-0.5 hover:-translate-y-0.5 active:translate-x-0.5 active:translate-y-0.5 active:shadow-none disabled:cursor-not-allowed disabled:bg-[#e6e1d6] disabled:text-faint disabled:shadow-none;
 }
 .btn-ghost {
-  @apply rounded-lg border border-zinc-700 px-3 py-1.5 text-sm hover:bg-zinc-800 disabled:opacity-50;
+  @apply rounded-lg border-2 border-ink bg-white px-3 py-1.5 text-sm font-semibold shadow-[3px_3px_0_0_#000] hover:bg-sun disabled:opacity-50 disabled:shadow-none;
 }
 .input {
-  @apply w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm outline-none focus:border-emerald-500;
+  @apply w-full rounded-lg border-2 border-ink bg-white px-3 py-2 text-sm outline-none focus:bg-cream focus:shadow-[3px_3px_0_0_#00c08b];
 }
 .label {
-  @apply text-xs uppercase tracking-wide text-zinc-400;
+  @apply text-xs font-semibold uppercase tracking-wide text-muted;
 }
 .num {
   @apply font-mono tabular-nums;
 }
+.tag {
+  @apply inline-block rounded border-2 border-ink bg-white px-2 py-0.5 text-xs font-semibold shadow-[2px_2px_0_0_#000];
+}
+.panel {
+  @apply rounded-lg border-2 border-ink bg-cream p-3;
+}
+}
+
+@layer base {
 a {
-  @apply text-emerald-400 hover:underline;
+  @apply font-semibold text-mint-dark underline decoration-2 underline-offset-2 hover:text-ink;
+}
+}
+
+/* Wallet button in the same style. */
+.wallet-adapter-button-trigger {
+  @apply !h-auto !rounded-lg !border-2 !border-ink !bg-sun !px-4 !py-2 !font-sans !text-sm !font-bold !text-ink !shadow-[4px_4px_0_0_#000];
+}
+
+/* Square coloured bullets, cycling through the accents. */
+@layer components {
+  .squares li { @apply relative pl-6; }
+  .squares li::before { content: ""; @apply absolute left-0 top-[0.4em] size-3 border-2 border-ink bg-mint; }
+  .squares li:nth-child(4n+2)::before { @apply bg-sun; }
+  .squares li:nth-child(4n+3)::before { @apply bg-rose; }
+  .squares li:nth-child(4n+4)::before { @apply bg-sky; }
 }

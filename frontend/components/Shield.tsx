@@ -49,12 +49,12 @@ export function Shield(props: Props) {
   const held = props.markets.filter((m) => m.account.resolved && (m.yes > 0 || m.no > 0));
   return (
     <section className="card space-y-4">
-      <h2 className="text-lg font-semibold">3. Shield: cover a crash</h2>
-      <p className="text-sm text-zinc-400">
+      <h2 className="text-2xl">3. Shield: cover a crash</h2>
+      <p className="text-sm text-muted">
         Each market asks: will SOL touch the strike before it ends? YES pays 1 USDC per share if it does.
         Settled on-chain from signed Pyth prices: nobody picks the winner.
       </p>
-      {open.length === 0 && <p className="text-sm text-zinc-500">No open markets right now. A new one opens every day at 14:00 UTC.</p>}
+      {open.length === 0 && <p className="text-sm text-faint">No open markets right now. A new one opens every day at 14:00 UTC.</p>}
       {open.map((m) => <MarketCard key={m.crash.market.toBase58()} m={m} {...props} />)}
       {held.length > 0 && (
         <div className="space-y-3">
@@ -94,10 +94,10 @@ function MarketCard({ m, pyth, position, history, historyAt, liqline, usdcBalanc
   const status = account.resolved ? (account.winningSide === 1 ? "Settled YES" : "Settled NO") : crash.touched ? "Touched: YES will win" : ended ? "Ended, settling soon" : left(crash.endTs);
 
   return (
-    <article className="space-y-4 rounded-lg border border-zinc-800 p-4">
+    <article className="space-y-4 rounded-xl border-2 border-ink bg-cream p-4 shadow-[4px_4px_0_0_#000]">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p className="font-semibold">SOL touches <span className="num">{usd(strike)}</span>{m.strikePct !== null && <> (−{m.strikePct}%{m.s0 !== null && <> from {usd(m.s0)}</>})</>}</p>
-        <p className="text-sm text-zinc-400">{status} · <a href={explorer("account", crash.market.toBase58())} target="_blank" rel="noreferrer">market</a></p>
+        <p className="text-sm text-muted">{status} · <a href={explorer("account", crash.market.toBase58())} target="_blank" rel="noreferrer">market</a></p>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
@@ -110,26 +110,26 @@ function MarketCard({ m, pyth, position, history, historyAt, liqline, usdcBalanc
           <p className="label">How often a −{m.strikePct ?? "?"}% touch happened · Data by CoinGecko</p>
           {hist ? (
             <>
-              <p className="num text-xl">{pct(hist.freq)} <span className="text-sm text-zinc-400">(range {pct(hist.nonOverlapping.interval.low)}–{pct(hist.nonOverlapping.interval.high)})</span></p>
+              <p className="num text-xl">{pct(hist.freq)} <span className="text-sm text-muted">(range {pct(hist.nonOverlapping.interval.low)}–{pct(hist.nonOverlapping.interval.high)})</span></p>
               <ShowMath info={{ formula: "hits / windows over hourly closes; range = Wilson 95% on non-overlapping days", inputs: { hits: hist.hits, windows: hist.windows, "separate days": `${hist.nonOverlapping.hits}/${hist.nonOverlapping.windows}` }, source: "CoinGecko hourly SOL/USD, last 365 days", at: historyAt }} />
-              <p className="text-xs text-zinc-500">Hourly prices miss quick drops, so the real rate is likely higher.</p>
+              <p className="text-xs text-faint">Hourly prices miss quick drops, so the real rate is likely higher.</p>
             </>
-          ) : <p className="text-sm text-zinc-500">History unavailable.</p>}
+          ) : <p className="text-sm text-faint">History unavailable.</p>}
         </div>
       </div>
 
       {!account.resolved && !ended && (
         <div className="space-y-3">
-          {position && position.side === "short" && <p className="text-sm text-zinc-400">You are short: a crash makes you money, so you do not need this cover.</p>}
+          {position && position.side === "short" && <p className="text-sm text-muted">You are short: a crash makes you money, so you do not need this cover.</p>}
           <div className="flex flex-wrap items-end gap-3">
             <label className="space-y-1">
               <span className="label">YES shares (1 USDC each if SOL touches)</span>
               <input className="input w-40" inputMode="decimal" value={sharesText === "" ? suggested.toFixed(2) : sharesText} onChange={(e) => setSharesText(e.target.value)} />
             </label>
             <div className="text-sm">
-              {quote === null ? null : quote.usdcIn === null ? <span className="text-amber-300">The pool is too small for that many shares.</span> : (
+              {quote === null ? null : quote.usdcIn === null ? <span className="text-amber-dark">The pool is too small for that many shares.</span> : (
                 <>
-                  Cost <span className="num">{usd(cost)}</span> · pays <span className="num">{usd(shares)}</span> if touched
+                  Cost <span className="num">{usd(cost)}</span> · pays <span className="num">{usd(shares)}</span> if touched · average <span className="num">{pct(cost / shares)}</span> a share
                   <ShowMath info={{ formula: "smallest USDC in whose exact pool quote ≥ shares (2% fee and slippage included)", inputs: { shares, "USDC in": cost, "quoted shares": quote.q.out / 1e6, fee: quote.q.fee / 1e6 }, source: "pm-AMM pool, quoted now" }} />
                 </>
               )}
@@ -139,8 +139,13 @@ function MarketCard({ m, pyth, position, history, historyAt, liqline, usdcBalanc
               {busy === "Buy YES" ? "Buying…" : "Buy cover"}
             </button>
           </div>
-          {!liqline && <p className="text-xs text-zinc-500">Connect a wallet or use a test wallet to trade.</p>}
-          {liqline && cost > usdcBalance && <p className="text-xs text-amber-300">Not enough USDC ({usd(usdcBalance)}).</p>}
+          {quote?.usdcIn && cost / shares > 1.5 * state.price + 0.02 && (
+            <p className="text-sm text-amber-dark">
+              This pool is small: buying {shares.toFixed(2)} shares pushes the price from {pct(state.price)} to an average of {pct(cost / shares)} a share. Buy fewer shares, or wait for more liquidity.
+            </p>
+          )}
+          {!liqline && <p className="text-xs text-faint">Connect a wallet or use a test wallet to trade.</p>}
+          {liqline && cost > usdcBalance && <p className="text-xs text-amber-dark">Not enough USDC ({usd(usdcBalance)}).</p>}
           {position && position.side === "long" && <Alternatives p={position} strike={strike} hedgeCost={cost} />}
           {curve && <PayoffChart points={curve} strike={strike} mark={pyth.price} />}
         </div>
@@ -166,9 +171,9 @@ function MarketCard({ m, pyth, position, history, historyAt, liqline, usdcBalanc
           </button>
         )}
       </div>
-      {(canProve || settleable) && <p className="text-xs text-zinc-500">Anyone can send these: our bot does too, but it does not have to be us.</p>}
-      {m.yes > 0 && <p className="text-xs text-zinc-500">You hold <span className="num">{(m.yes / 1e6).toFixed(2)}</span> YES.</p>}
-      {msg && <p className={`text-sm ${msg.ok ? "text-emerald-400" : "text-rose-400"}`}>{msg.text}{msg.sig && <> · <a href={explorer("tx", msg.sig)} target="_blank" rel="noreferrer">view</a></>}</p>}
+      {(canProve || settleable) && <p className="text-xs text-faint">Anyone can send these: our bot does too, but it does not have to be us.</p>}
+      {m.yes > 0 && <p className="text-xs text-faint">You hold <span className="num">{(m.yes / 1e6).toFixed(2)}</span> YES.</p>}
+      {msg && <p className={`text-sm ${msg.ok ? "text-mint-dark" : "text-rose-dark"}`}>{msg.text}{msg.sig && <> · <a href={explorer("tx", msg.sig)} target="_blank" rel="noreferrer">view</a></>}</p>}
     </article>
   );
 }
@@ -179,20 +184,26 @@ function Alternatives({ p, strike, hedgeCost }: { p: PositionInput; strike: numb
   const addCollateral = collateralForLiquidationAt(p, p.margin, strike);
   return (
     <div className="grid gap-2 text-sm sm:grid-cols-3">
-      <div className="rounded-md bg-zinc-950 p-3">
+      <div className="rounded-md panel">
         <p className="label">Buy cover</p>
         <p className="num">{usd(hedgeCost)} spent</p>
-        <p className="text-xs text-zinc-500">Keep your position. Lost if SOL does not touch.</p>
+        <p className="text-xs text-faint">Keep your position. Lost if SOL does not touch.</p>
       </div>
-      <div className="rounded-md bg-zinc-950 p-3">
+      <div className="rounded-md panel">
         <p className="label">Cut size by 30%</p>
         <p className="num">liquidation {liqReduced === null ? "none" : usd(liqReduced)}</p>
         <ShowMath info={{ formula: "(0.7q·E − C) / (0.7q·(1 − m)), estimate", inputs: { q: p.size, E: p.entry, C: p.collateral, m: p.margin }, source: "your position" }} />
       </div>
-      <div className="rounded-md bg-zinc-950 p-3">
+      <div className="rounded-md panel">
         <p className="label">Add collateral</p>
-        <p className="num">{usd(addCollateral)} more</p>
-        <p className="text-xs text-zinc-500">Moves liquidation to the strike (estimate). Locked, not spent.</p>
+        {addCollateral > 0 ? (
+          <>
+            <p className="num">{usd(addCollateral)} more</p>
+            <p className="text-xs text-faint">Moves liquidation down to the strike (estimate). Locked, not spent.</p>
+          </>
+        ) : (
+          <p className="text-xs text-muted">Not needed: your liquidation price is already below the strike. You still lose money on the way down.</p>
+        )}
         <ShowMath info={{ formula: "q·E − K·q·(1 − m) − C", inputs: { q: p.size, E: p.entry, K: strike, C: p.collateral, m: p.margin }, source: "your position" }} />
       </div>
     </div>
