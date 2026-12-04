@@ -48,7 +48,7 @@ export default function Home() {
       {mdError && <p className="text-sm text-amber-dark">{mdError}</p>}
 
       <div id="wallet" />
-      <div id="position" className="scroll-mt-6"><PositionPanel value={position} onChange={setPosition} defaultWallet={signer.kind === "wallet" ? signer.publicKey?.toBase58() : undefined} /></div>
+      <div id="position" className="scroll-mt-6"><PositionPanel value={position} onChange={setPosition} defaultWallet={signer.kind === "wallet" ? signer.publicKey?.toBase58() : undefined} mark={data?.pyth.price} /></div>
       {!position && <p className="text-sm text-muted">Steps 2 (your risk) and 3 (cover) open once you enter a position above.</p>}
       <div id="risk" className="scroll-mt-6">{position && data && <RiskCard p={position} pyth={data.pyth} funding={md?.funding ?? null} fundingAt={md?.at} />}</div>
       {/* Step 3 appears once there's a position to cover. If you already hold shares, it shows anyway so you can cash out or claim. */}

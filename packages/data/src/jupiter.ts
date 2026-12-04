@@ -58,7 +58,7 @@ export function parseJupiterPosition(r: JupiterRawPosition): JupiterPosition {
 
 /** All open SOL positions for a wallet. Bad records throw rather than show wrong numbers. */
 export async function fetchJupiterSolPositions(wallet: string): Promise<JupiterPosition[]> {
-  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(wallet)) throw new Error("not a Solana address");
+  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(wallet)) throw new Error("That isn’t a Solana wallet address. Check it and try again.");
   for (let attempt = 0; ; attempt++) {
     try {
       const res = await fetch(`${JUPITER_POSITIONS}?walletAddress=${wallet}`, { signal: AbortSignal.timeout(20_000) });

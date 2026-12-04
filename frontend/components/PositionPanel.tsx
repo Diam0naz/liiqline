@@ -10,7 +10,7 @@ export interface PositionInput {
   collateral: number;
   /** Maintenance margin, only used for our own estimate. */
   margin: number;
-  source: "manual" | "jupiter";
+  source: "manual" | "jupiter" | "demo";
   venueLiquidationPrice?: number;
   venueMark?: number;
   loadedAt?: number;
@@ -19,14 +19,14 @@ export interface PositionInput {
 interface JupiterPosition { side: Side; size: number; entry: number; collateral: number; venueLiquidationPrice: number; mark: number; leverage: number }
 
 /** Manual entry always works; Jupiter Perps loads a real mainnet position by wallet address (read-only). */
-export function PositionPanel({ value, onChange, defaultWallet }: { value: PositionInput | null; onChange(p: PositionInput): void; defaultWallet?: string }) {
+export function PositionPanel({ value, onChange, defaultWallet, mark }: { value: PositionInput | null; onChange(p: PositionInput): void; defaultWallet?: string; mark?: number }) {
   const [form, setForm] = useState({ side: "long" as Side, size: "10", entry: "", collateral: "", margin: "1" });
   const [wallet, setWallet] = useState(defaultWallet ?? "");
   const [found, setFound] = useState<JupiterPosition[] | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   // Keep the boxes in step when the position is set from elsewhere (the assistant).
   useEffect(() => {
-    if (value?.source === "manual") setForm({ side: value.side, size: String(value.size), entry: String(value.entry), collateral: String(value.collateral), margin: String(Math.round(value.margin * 10000) / 100) });
+    if (value?.source === "manual" || value?.source === "demo") setForm({ side: value.side, size: String(value.size), entry: String(value.entry), collateral: String(value.collateral), margin: String(Math.round(value.margin * 10000) / 100) });
   }, [value]);
 
   const useManual = () => {
@@ -55,7 +55,17 @@ export function PositionPanel({ value, onChange, defaultWallet }: { value: Posit
 
   return (
     <section className="card space-y-4">
-      <h2 className="text-2xl">1. Your SOL perp position</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-2xl">1. Your SOL perp position</h2>
+        {/* A sample trade so anyone can try the app without a real position. Labelled as a demo everywhere it shows. */}
+        <button className="btn-ghost bg-sun" disabled={!mark} onClick={() => {
+          const entry = Math.round(mark! * 100) / 100;
+          onChange({ side: "long", size: 10, entry, collateral: Math.round(entry * 10 * 0.1 * 100) / 100, margin: 0.01, source: "demo" });
+          setStatus(null);
+        }}>
+          Try a demo position
+        </button>
+      </div>
 
       <div className="space-y-2">
         <p className="label">Load from Jupiter Perps (mainnet, read-only)</p>
@@ -92,7 +102,7 @@ export function PositionPanel({ value, onChange, defaultWallet }: { value: Posit
       {value && (
         <p className="text-sm text-muted">
           Using: <span className="text-ink">{value.side} {value.size.toFixed(3)} SOL @ {usd(value.entry)}, collateral {usd(value.collateral)}</span>{" "}
-          ({value.source === "jupiter" ? "Jupiter Perps" : "entered by hand"})
+          ({value.source === "jupiter" ? "Jupiter Perps" : value.source === "demo" ? "demo position: a sample 10× long at today’s price, not a real trade" : "entered by hand"})
         </p>
       )}
     </section>
