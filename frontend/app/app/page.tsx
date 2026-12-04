@@ -17,6 +17,7 @@ export default function Home() {
   const burner = useBurner();
   useEffect(() => { if (burner.status === "ready") void reload(); }, [burner.status, reload]);
   const { position, setPosition } = usePosition();
+  const holds = !!data?.markets.some((m) => m.yes > 0 || m.no > 0);
   const [md, setMd] = useState<MarketData | null>(null);
   const [mdError, setMdError] = useState<string | null>(null);
 
@@ -48,11 +49,13 @@ export default function Home() {
 
       <div id="wallet" />
       <div id="position" className="scroll-mt-6"><PositionPanel value={position} onChange={setPosition} defaultWallet={signer.kind === "wallet" ? signer.publicKey?.toBase58() : undefined} /></div>
+      {!position && <p className="text-sm text-muted">Steps 2 (your risk) and 3 (cover) open once you enter a position above.</p>}
       <div id="risk" className="scroll-mt-6">{position && data && <RiskCard p={position} pyth={data.pyth} funding={md?.funding ?? null} fundingAt={md?.at} />}</div>
-      {data ? (
-        <div id="cover" className="scroll-mt-6"><Shield markets={data.markets} pyth={data.pyth} position={position} history={md?.touch ?? null} historyAt={md?.at} liqline={signer.liqline} usdcBalance={data.usdc} onDone={() => void reload()} /></div>
+      {/* Step 3 appears once there's a position to cover. If you already hold shares, it shows anyway so you can cash out or claim. */}
+      {data && (position || holds) ? (
+        <div id="cover" className="scroll-mt-6"><Shield title={position ? "3. Cover a crash" : "Your cover"} markets={data.markets} pyth={data.pyth} position={position} history={md?.touch ?? null} historyAt={md?.at} liqline={signer.liqline} usdcBalance={data.usdc} onDone={() => void reload()} /></div>
       ) : (
-        !error && <p className="text-sm text-faint">Loading markets…</p>
+        !error && !data && <p className="text-sm text-faint">Loading markets…</p>
       )}
     </>
   );

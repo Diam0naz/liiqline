@@ -48,7 +48,15 @@ export async function GET() {
   const rpc = process.env.KEEPER_RPC_URL || process.env.NEXT_PUBLIC_RPC_URL;
   if (!rpc) return NextResponse.json({ error: "no RPC configured" }, { status: 503 });
   try {
-    const conn = new Connection(rpc, "confirmed");
+    const conn = new Connection(rpc, {
+      commitment: "confirmed",
+      // Retry dropped calls: this route makes many, and one failure shouldn't blank the page.
+      fetch: async (url, init) => {
+        for (let i = 0; ; i++) {
+          try { return await fetch(url, init); } catch (e) { if (i >= 4) throw e; await new Promise((r) => setTimeout(r, 1000 * (i + 1))); }
+        }
+      },
+    });
     const pm = PmAmmClient.readOnly(conn, PM_AMM, CLUSTERS[cluster].usdc);
     const markets = [];
     for (const c of await listCrashMarkets(conn)) {
@@ -89,6 +97,8 @@ export async function GET() {
     cache = { at: Date.now(), body };
     return NextResponse.json(body);
   } catch (e) {
+    // Serve the last good result rather than an error, marked as old.
+    if (cache) return NextResponse.json({ ...(cache.body as object), stale: true });
     return NextResponse.json({ error: e instanceof Error ? e.message.split("api-key=")[0] : "stats failed" }, { status: 502 });
   }
 }

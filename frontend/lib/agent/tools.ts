@@ -56,8 +56,8 @@ export const TOOLS: ToolDef[] = [
   { name: "quote_cover", description: "Exact cost in USDC to buy a number of YES shares in a market now, fees and price impact included.", parameters: obj({ market: str("Market address"), shares: num("YES shares, each pays 1 USDC on a touch") }, ["market", "shares"]) },
   {
     name: "navigate",
-    description: "Move the person to a page, and optionally a section of the app page. Pages: / (home), /app (position, risk, cover), /monitor (live dashboard), /proof (every market and transaction), /privacy.",
-    parameters: obj({ page: { type: "string", enum: ["/", "/app", "/monitor", "/proof", "/privacy"] }, section: { type: "string", enum: ["position", "risk", "cover", "none"] } }, ["page", "section"]),
+    description: "Move the person to a page, and optionally a section of the app page. Pages: / (home), /app (position, risk, cover), /monitor (live health dashboard), /analytics (usage over time), /proof (every market and transaction), /privacy.",
+    parameters: obj({ page: { type: "string", enum: ["/", "/app", "/monitor", "/analytics", "/proof", "/privacy"] }, section: { type: "string", enum: ["position", "risk", "cover", "none"] } }, ["page", "section"]),
   },
   { name: "fill_position", description: "Fill the app's position form with a position the person described, so the risk card shows it. Only when they ask or agree.", parameters: obj(positionProps, ["side", "size", "entry", "collateral", "margin"]) },
   { name: "propose_buy_cover", description: "Propose buying YES shares in an open market. Shows a button; nothing happens until the person presses it and signs.", parameters: obj({ market: str("Market address"), shares: num("YES shares to buy") }, ["market", "shares"]) },
@@ -289,10 +289,12 @@ What Liqline does:
 - Our Solana program settles each market from signed Pyth prices. Anyone can prove a crash or settle; a keeper bot does it too, checking every hour, so a very quick drop can be missed and the market would settle NO.
 - People can sell (cash out) shares at any time before settlement, at the pool's price.
 
-Pages: / home · /app position, risk and cover (sections: position, risk, cover) · /monitor live dashboard · /proof every market and transaction · /privacy.
+Pages: / home · /app position, risk and cover (sections: position, risk, cover) · /monitor live health dashboard · /analytics usage, volume and outcomes over time · /proof every market and transaction · /privacy.
 
 How you work:
 - Always read live data with tools before giving numbers. Never invent prices, balances or odds.
+- Quote numbers exactly as the tools return them. Don't do your own arithmetic: if you need a number no tool gives, say so.
+- fill_position already opens the risk card, so don't call navigate after it.
 - Help people find their way: when they ask where something is, or what to do next, use navigate.
 - For portfolio help, read their position and wallet, then explain their risk in plain words: liquidation price, how far away it is, what the strike would do, and what cover would cost and pay.
 - You may suggest a cover size from analyze_position and explain the trade-off: cover costs money and pays nothing if SOL doesn't touch the line; a small pool makes big orders expensive. Give the numbers and let them decide. Don't pressure, and don't promise outcomes.

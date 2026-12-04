@@ -21,7 +21,7 @@ export type AgentUiStep =
   | { type: "navigate"; page: Page; section?: Section }
   | { type: "set_position"; position: PositionShape };
 
-export type Page = "/" | "/app" | "/monitor" | "/proof" | "/privacy";
+export type Page = "/" | "/app" | "/monitor" | "/analytics" | "/proof" | "/privacy";
 export type Section = "position" | "risk" | "cover";
 
 export interface PositionShape { side: Side; size: number; entry: number; collateral: number; margin: number }

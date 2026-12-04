@@ -4,11 +4,13 @@ import { usePathname } from "next/navigation";
 import { WalletMultiButton } from "@solana/wallet-adapter-react-ui";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { CLUSTER, IS_DEVNET } from "@/lib/config";
-import { useBurner } from "@/lib/wallet";
+import { useBurner, useSigner } from "@/lib/wallet";
+import { KEEPER_ADDRESS } from "@/lib/config";
 
 const NAV = [
   { href: "/app", label: "App" },
   { href: "/monitor", label: "Monitor" },
+  { href: "/analytics", label: "Analytics" },
   { href: "/proof", label: "Proof" },
 ];
 
@@ -16,6 +18,9 @@ export function Header() {
   const burner = useBurner();
   const { connected } = useWallet();
   const path = usePathname();
+  const { publicKey } = useSigner();
+  // The market-opening page is linked only for the admin wallet; anyone can still open /admin to read why.
+  const nav = publicKey?.toBase58() === KEEPER_ADDRESS ? [...NAV, { href: "/admin", label: "Open a market" }] : NAV;
   // The landing and privacy pages get one clear button instead of wallet controls.
   const outside = path === "/" || path === "/privacy";
   return (
@@ -24,7 +29,7 @@ export function Header() {
         <div className="flex flex-wrap items-center gap-4">
           <Link href="/" className="font-display text-2xl font-extrabold text-ink no-underline">Liq<span className="text-mint-dark">line</span></Link>
           <nav className="flex gap-1" aria-label="Pages">
-            {NAV.map((n) => (
+            {nav.map((n) => (
               <Link key={n.href} href={n.href} aria-current={path === n.href ? "page" : undefined}
                 className={`rounded-md border-2 px-2.5 py-1 text-sm font-semibold no-underline ${path === n.href ? "border-ink bg-white text-ink shadow-[2px_2px_0_0_#000]" : "border-transparent text-muted hover:text-ink"}`}>
                 {n.label}

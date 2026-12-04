@@ -18,6 +18,8 @@ interface Props {
   liqline: Liqline | null;
   usdcBalance: number;
   onDone(): void;
+  /** Section heading: numbered in the step flow, plain when shown only for shares you hold. */
+  title?: string;
 }
 
 const left = (endTs: number) => {
@@ -49,7 +51,7 @@ export function Shield(props: Props) {
   const held = props.markets.filter((m) => m.account.resolved && (m.yes > 0 || m.no > 0));
   return (
     <section className="card space-y-4">
-      <h2 className="text-2xl">3. Shield: cover a crash</h2>
+      <h2 className="text-2xl">{props.title ?? "3. Cover a crash"}</h2>
       <p className="text-sm text-muted">
         Each market asks: will SOL touch the strike before it ends? YES pays 1 USDC per share if it does.
         Settled on-chain from signed Pyth prices: nobody picks the winner.
