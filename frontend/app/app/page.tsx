@@ -1,4 +1,5 @@
 "use client";
+import { friendlyError } from "@/lib/errors";
 import { useEffect, useState } from "react";
 import { PositionPanel } from "@/components/PositionPanel";
 import { RiskCard, type FundingData } from "@/components/RiskCard";
@@ -38,7 +39,7 @@ export default function Home() {
         if (out.signature) await connection.confirmTransaction(out.signature, "confirmed");
         return null;
       } catch (e) {
-        return `${name}: ${e instanceof Error ? e.message : String(e)}`;
+        return `${name}: ${friendlyError(e)}`;
       }
     };
     const errors = (await Promise.all([
@@ -52,7 +53,7 @@ export default function Home() {
   useEffect(() => {
     fetch("/api/market-data").then(async (r) => {
       const body = (await r.json()) as MarketData;
-      if (!r.ok) setMdError(body.error ?? "CoinGecko data unavailable"); else setMd(body);
+      if (!r.ok) setMdError(friendlyError(body.error ?? "CoinGecko data unavailable")); else setMd(body);
     }).catch(() => setMdError("CoinGecko data unavailable"));
   }, []);
 
@@ -78,7 +79,7 @@ export default function Home() {
         </p>
       )}
       {funding && <p className="text-sm text-amber-dark">{funding}</p>}
-      {error && <p className="text-sm text-rose-dark">Could not read the chain: {error}</p>}
+      {error && <p className="text-sm text-rose-dark">Could not load the markets. {error}</p>}
       {mdError && <p className="text-sm text-amber-dark">{mdError}</p>}
 
       <div id="wallet" />

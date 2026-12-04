@@ -1,4 +1,5 @@
 "use client";
+import { friendlyError } from "@/lib/errors";
 import { useEffect, useState } from "react";
 import { usd } from "@/components/ShowMath";
 import { OUR_WALLETS, explorer } from "@/lib/config";
@@ -21,8 +22,8 @@ export default function Proof() {
   useEffect(() => {
     fetch("/api/stats").then(async (r) => {
       const body = (await r.json()) as Stats & { error?: string };
-      if (!r.ok) setError(body.error ?? "stats unavailable"); else setStats(body);
-    }).catch(() => setError("stats unavailable"));
+      if (!r.ok) setError(friendlyError(body.error ?? "stats unavailable")); else setStats(body);
+    }).catch((e) => setError(friendlyError(e)));
   }, []);
 
   const trades = stats?.markets.flatMap((m) => m.trades) ?? [];

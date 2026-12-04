@@ -1,4 +1,5 @@
 "use client";
+import { friendlyError } from "./errors";
 import { useCallback, useEffect, useState } from "react";
 import { useConnection } from "@solana/wallet-adapter-react";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
@@ -62,7 +63,7 @@ export function useMarkets(owner: PublicKey | null) {
       setData({ markets: rows.reverse(), pyth, usdc, sol, loadedAt: Date.now() });
       setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(friendlyError(e));
     }
   }, [connection, owner]);
 

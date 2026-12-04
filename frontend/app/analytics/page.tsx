@@ -1,4 +1,5 @@
 "use client";
+import { friendlyError } from "@/lib/errors";
 import { useEffect, useMemo, useState } from "react";
 import { OUR_WALLETS } from "@/lib/config";
 import { pct, usd } from "@/components/ShowMath";
@@ -21,7 +22,7 @@ export default function AnalyticsPage() {
 
   const load = () => {
     setErr(null);
-    fetch("/api/stats").then(async (r) => { const b = (await r.json()) as Stats; if (!r.ok) throw new Error(b.error ?? "stats failed"); setStats(b); }).catch((e) => setErr(String(e.message ?? e)));
+    fetch("/api/stats").then(async (r) => { const b = (await r.json()) as Stats; if (!r.ok) throw new Error(b.error ?? "stats failed"); setStats(b); }).catch((e) => setErr(friendlyError(e)));
   };
   useEffect(() => {
     load();
@@ -62,7 +63,7 @@ export default function AnalyticsPage() {
       </section>
       {err && (
         <p className="text-sm text-rose-dark">
-          Couldn’t read the chain ({err}). <button className="btn-ghost ml-2 text-xs" onClick={load}>Try again</button>
+          Couldn’t load the numbers. {err} <button className="btn-ghost ml-2 text-xs" onClick={load}>Try again</button>
         </p>
       )}
       {!view && !err && <p className="text-sm text-faint">Reading the chain…</p>}

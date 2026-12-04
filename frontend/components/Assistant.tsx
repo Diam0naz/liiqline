@@ -1,4 +1,5 @@
 "use client";
+import { friendlyError } from "@/lib/errors";
 /**
  * The assistant: a chat panel on every page. Ported from Rift's agent screen (co-pilot mode only).
  * It can move you around the app and fill in your position by itself. Anything that sends a
@@ -80,7 +81,7 @@ export function Assistant() {
       };
       const res = await fetch("/api/agent", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const data = (await res.json()) as ChatResponse & { error?: string };
-      if (!res.ok) return setLines((l) => [...l, { role: "note", text: data.error ?? `Request failed (${res.status}).` }]);
+      if (!res.ok) return setLines((l) => [...l, { role: "note", text: friendlyError(data.error ?? `Request failed (${res.status})`) }]);
       setHistory((h) => ({ ...h, [provider]: data.history }));
       setLines((l) => [...l, { role: "agent", text: data.reply, actions: data.actions, model: data.model }]);
       applyUi(data.ui);
@@ -206,7 +207,7 @@ function ActionCard({ action }: { action: AgentAction }) {
       else sig = await liqline.pm.send.claimWinnings(market);
       setState({ status: "done", text: "Confirmed", sig });
     } catch (e) {
-      setState({ status: "failed", text: (e instanceof Error ? e.message : String(e)).slice(0, 200) });
+      setState({ status: "failed", text: friendlyError(e) });
     }
   };
 

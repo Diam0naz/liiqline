@@ -1,4 +1,5 @@
 "use client";
+import { friendlyError } from "./errors";
 /**
  * One signer for the whole app: a browser wallet (Phantom, Solflare) or, on devnet only,
  * a test wallet kept in this browser and funded by the PREDICT faucet (USDC) and our sponsor route (SOL for fees).
@@ -75,7 +76,7 @@ function BurnerProvider({ children }: { children: ReactNode }) {
         if (out.signature) await connection.confirmTransaction(out.signature, "confirmed");
         return null;
       } catch (e) {
-        return `${name}: ${e instanceof Error ? e.message : String(e)}`;
+        return `${name}: ${friendlyError(e)}`;
       }
     };
     // Test USDC from the PREDICT faucet, and a little SOL for fees from our sponsor route.

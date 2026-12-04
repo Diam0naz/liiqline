@@ -1,4 +1,5 @@
 "use client";
+import { friendlyError } from "@/lib/errors";
 import { useEffect, useState } from "react";
 import type { Side } from "@liqline/core";
 import { usd } from "./ShowMath";
@@ -39,9 +40,12 @@ export function PositionPanel({ value, onChange, defaultWallet, mark }: { value:
   const loadJupiter = async () => {
     setStatus("Loading from Jupiter Perps…");
     setFound(null);
-    const res = await fetch(`/api/jupiter?wallet=${encodeURIComponent(wallet.trim())}`);
-    const body = (await res.json()) as { positions?: JupiterPosition[]; error?: string; at?: number };
-    if (!res.ok || !body.positions) return setStatus(body.error ?? "Jupiter request failed");
+    let res: Response, body: { positions?: JupiterPosition[]; error?: string; at?: number };
+    try {
+      res = await fetch(`/api/jupiter?wallet=${encodeURIComponent(wallet.trim())}`);
+      body = (await res.json()) as typeof body;
+    } catch (e) { return setStatus(friendlyError(e)); }
+    if (!res.ok || !body.positions) return setStatus(friendlyError(body.error ?? "Couldn't load positions from Jupiter Perps"));
     if (body.positions.length === 0) return setStatus("No open SOL positions on Jupiter Perps for this wallet.");
     setStatus(null);
     setFound(body.positions);

@@ -1,4 +1,5 @@
 "use client";
+import { friendlyError } from "@/lib/errors";
 import { useEffect, useMemo, useState } from "react";
 import { collateralForLiquidationAt, hedgeShares, liquidationPrice, payoffCurve } from "@liqline/core";
 import { GRACE_SECS, quoteSwap, usdcForShares, type Liqline, type PythPrice } from "@liqline/markets";
@@ -40,7 +41,7 @@ function useTx(onDone: () => void) {
       setMsg({ ok: true, text: `${label}: confirmed`, sig });
       onDone();
     } catch (e) {
-      setMsg({ ok: false, text: `${label} failed: ${(e instanceof Error ? e.message : String(e)).slice(0, 220)}` });
+      setMsg({ ok: false, text: `${label} failed. ${friendlyError(e)}` });
     } finally { setBusy(null); }
   };
   return { busy, msg, run };

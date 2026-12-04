@@ -106,7 +106,10 @@ export class Liqline {
     const data = sim.value.accounts?.[0]?.data;
     if (!data) throw new Error("could not read the dry run's result");
     // SPL token account layout: amount is a u64 at byte 64.
-    const after = Number(Buffer.from(data[0] ?? "", "base64").readBigUInt64LE(64));
+    // Read the u64 by hand: the browser's Buffer polyfill has no readBigUInt64LE.
+    const bytes = Uint8Array.from(atob(data[0] ?? ""), (c) => c.charCodeAt(0));
+    if (bytes.length < 72) throw new Error("could not read the dry run's result");
+    const after = new DataView(bytes.buffer).getUint32(64, true) + new DataView(bytes.buffer).getUint32(68, true) * 2 ** 32;
     return after - before;
   }
 

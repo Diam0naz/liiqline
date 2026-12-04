@@ -1,4 +1,5 @@
 "use client";
+import { friendlyError } from "@/lib/errors";
 /**
  * Open a crash market from the browser: the same steps as the keeper's create-markets script.
  * Only the admin wallet can do this (the program refuses anyone else), so every market is set up
@@ -76,7 +77,7 @@ export default function AdminPage() {
       const { market, signature } = await liqline.create({ marketId, endTs: plan.endTs, name: plan.name, startBps: plan.startBps, strike: plan.strike, seedUsdc });
       setResult({ ok: true, text: `Opened ${market.toBase58().slice(0, 8)}…`, sig: signature });
     } catch (e) {
-      setResult({ ok: false, text: (e instanceof Error ? e.message : String(e)).slice(0, 240) });
+      setResult({ ok: false, text: friendlyError(e) });
     } finally { setBusy(false); }
   };
 

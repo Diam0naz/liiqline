@@ -1,4 +1,5 @@
 "use client";
+import { friendlyError } from "@/lib/errors";
 import { useCallback, useEffect, useState } from "react";
 import { explorer } from "@/lib/config";
 import { pct, usd } from "@/components/ShowMath";
@@ -35,7 +36,7 @@ export default function MonitorPage() {
       const body = (await r.json()) as Monitor;
       if (!r.ok) throw new Error(body.error ?? `monitor ${r.status}`);
       setD(body); setErr(null);
-    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+    } catch (e) { setErr(friendlyError(e)); }
   }, []);
 
   useEffect(() => {
@@ -59,7 +60,7 @@ export default function MonitorPage() {
         </div>
         <p className="text-xs text-muted">{ago === null ? "Loading…" : `Updated ${ago}s ago · refreshes every 15s`}</p>
       </section>
-      {err && <p className="text-sm text-rose-dark">Could not load: {err}</p>}
+      {err && <p className="text-sm text-rose-dark">Could not load the monitor. {err}</p>}
 
       {d && (
         <>
