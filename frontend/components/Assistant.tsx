@@ -9,7 +9,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useConnection } from "@solana/wallet-adapter-react";
 import { PublicKey } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
-import { minOutput, quoteSwap, usdcForShares } from "@liqline/markets";
+import { usdcForShares } from "@liqline/markets";
 import { Markdown } from "./Markdown";
 import { explorer } from "@/lib/config";
 import { usePosition } from "@/lib/position";
@@ -194,12 +194,12 @@ function ActionCard({ action }: { action: AgentAction }) {
         if (action.kind === "buy_cover") {
           const usdcIn = usdcForShares(account, "yes", Math.ceil((action.shares ?? 0) * 1e6));
           if (usdcIn === null) throw new Error("the pool is too small for that many shares now");
-          sig = await liqline.pm.send.swap(market, "usdcToYes", usdcIn, minOutput(quoteSwap(account, "usdcToYes", usdcIn), 100));
+          sig = await liqline.swap(market, "usdcToYes", usdcIn);
         } else {
           const ata = getAssociatedTokenAddressSync(liqline.pm.yesMint(market), liqline.provider.wallet.publicKey);
           const yes = Number((await connection.getTokenAccountBalance(ata)).value.amount);
           if (!yes) throw new Error("you hold no YES shares in this market");
-          sig = await liqline.pm.send.swap(market, "yesToUsdc", yes, minOutput(quoteSwap(account, "yesToUsdc", yes), 100));
+          sig = await liqline.swap(market, "yesToUsdc", yes);
         }
       } else if (action.kind === "prove_crash") sig = await liqline.recordTouch(market);
       else if (action.kind === "settle") sig = await liqline.resolve(market);

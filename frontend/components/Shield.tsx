@@ -1,7 +1,7 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { collateralForLiquidationAt, hedgeShares, liquidationPrice, payoffCurve } from "@liqline/core";
-import { GRACE_SECS, minOutput, quoteSwap, usdcForShares, type Liqline, type PythPrice } from "@liqline/markets";
+import { GRACE_SECS, quoteSwap, usdcForShares, type Liqline, type PythPrice } from "@liqline/markets";
 import type { LiveMarket } from "@/lib/useMarkets";
 import { explorer } from "@/lib/config";
 import { PayoffChart } from "./PayoffChart";
@@ -91,6 +91,15 @@ function MarketCard({ m, pyth, position, history, historyAt, liqline, usdcBalanc
   }, [account, shares, ended]);
   const cost = quote?.usdcIn ? quote.usdcIn / 1e6 : 0;
   const cashOut = m.yes > 0 && !ended && !account.resolved ? quoteSwap(account, "yesToUsdc", m.yes) : null;
+  // The local quote drifts when a pool is near 0% or 100%: show what the program would really pay.
+  const [cashOutReal, setCashOutReal] = useState<number | null>(null);
+  const sellable = !!cashOut && !!liqline;
+  useEffect(() => {
+    if (!sellable) { setCashOutReal(null); return; }
+    let live = true;
+    liqline!.simulateSwap(crash.market, "yesToUsdc", m.yes).then((v) => { if (live) setCashOutReal(v); }).catch(() => { if (live) setCashOutReal(null); });
+    return () => { live = false; };
+  }, [sellable, liqline, crash.market, m.yes, account]);
 
   const curve = position && quote?.usdcIn ? payoffCurve(position, pyth.price, strike, shares, cost) : null;
   const status = account.resolved ? (account.winningSide === 1 ? "Settled YES" : "Settled NO") : crash.touched ? "Touched: YES will win" : ended ? "Ended, settling soon" : left(crash.endTs);
@@ -137,7 +146,7 @@ function MarketCard({ m, pyth, position, history, historyAt, liqline, usdcBalanc
               )}
             </div>
             <button className="btn" disabled={!liqline || !quote?.usdcIn || cost > usdcBalance || !!busy}
-              onClick={() => quote?.usdcIn && run("Buy YES", () => liqline!.pm.send.swap(crash.market, "usdcToYes", quote.usdcIn, minOutput(quoteSwap(account, "usdcToYes", quote.usdcIn), 100)))}>
+              onClick={() => quote?.usdcIn && run("Buy YES", () => liqline!.swap(crash.market, "usdcToYes", quote.usdcIn))}>
               {busy === "Buy YES" ? "Buying…" : "Buy cover"}
             </button>
           </div>
@@ -155,8 +164,8 @@ function MarketCard({ m, pyth, position, history, historyAt, liqline, usdcBalanc
 
       <div className="flex flex-wrap gap-2">
         {cashOut && cashOut.out > 0 && (
-          <button className="btn-ghost" disabled={!liqline || !!busy} onClick={() => run("Cash out", () => liqline!.pm.send.swap(crash.market, "yesToUsdc", m.yes, minOutput(quoteSwap(account, "yesToUsdc", m.yes), 100)))}>
-            Cash out {(m.yes / 1e6).toFixed(2)} YES for ~{usd(cashOut.out / 1e6)}
+          <button className="btn-ghost" disabled={!liqline || !!busy} onClick={() => run("Cash out", () => liqline!.swap(crash.market, "yesToUsdc", m.yes))}>
+            Cash out {(m.yes / 1e6).toFixed(2)} YES for ~{usd((cashOutReal ?? cashOut.out) / 1e6)}
           </button>
         )}
         {canProve && (

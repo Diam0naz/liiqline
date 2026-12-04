@@ -3,9 +3,9 @@
  * Shared by the keeper and the web app. Only the parts with no I/O are unit-tested.
  */
 import { AnchorProvider, BN, Program, type Idl } from "@anchor-lang/core";
-import { getAssociatedTokenAddressSync, TOKEN_PROGRAM_ID } from "@solana/spl-token";
-import { ComputeBudgetProgram, Connection, PublicKey, SystemProgram, SYSVAR_RENT_PUBKEY } from "@solana/web3.js";
-import { METAPLEX_PROGRAM_ID, PmAmmClient } from "@pm-amm/sdk";
+import { createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAddressSync, TOKEN_PROGRAM_ID } from "@solana/spl-token";
+import { ComputeBudgetProgram, Connection, PublicKey, SystemProgram, SYSVAR_RENT_PUBKEY, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
+import { METAPLEX_PROGRAM_ID, PmAmmClient, type SwapDirection } from "@pm-amm/sdk";
 import idlJson from "./liqline.idl.json";
 import { CRASH_DISCRIMINATOR, SOL_USD_FEED, decodeCrash, decodePythPrice, toE8, type CrashMarket, type PythPrice } from "./pure";
 
@@ -78,6 +78,43 @@ export class Liqline {
     return this.program.methods.withdrawFees!()
       .accountsPartial({ authority, from: getAssociatedTokenAddressSync(this.usdc, authority, true), to: adminUsdc, tokenProgram: TOKEN_PROGRAM_ID })
       .rpc();
+  }
+
+  /**
+   * What a swap would really pay right now, from a dry run on the chain (raw 6-dp units).
+   * The local quote in pmamm.ts drifts when a pool is pushed near 0% or 100%; the program's own math does not.
+   */
+  async simulateSwap(market: PublicKey, direction: SwapDirection, amountIn: number): Promise<number> {
+    const conn = this.provider.connection;
+    const owner = this.provider.wallet.publicKey;
+    const outMint = direction.endsWith("Usdc") ? this.usdc : direction.endsWith("Yes") ? this.pm.yesMint(market) : this.pm.noMint(market);
+    const outAta = getAssociatedTokenAddressSync(outMint, owner);
+    const ix = await this.pm.ix.swap({ signer: owner, market, direction, amountIn, minOutput: 0 });
+    const { blockhash } = await conn.getLatestBlockhash();
+    const msg = new TransactionMessage({
+      payerKey: owner, recentBlockhash: blockhash,
+      instructions: [ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }), createAssociatedTokenAccountIdempotentInstruction(owner, outAta, owner, outMint), ix],
+    }).compileToV0Message();
+    const [before, sim] = await Promise.all([
+      conn.getTokenAccountBalance(outAta).then((b) => Number(b.value.amount)).catch(() => 0),
+      conn.simulateTransaction(new VersionedTransaction(msg), { sigVerify: false, replaceRecentBlockhash: true, accounts: { encoding: "base64", addresses: [outAta.toBase58()] } }),
+    ]);
+    if (sim.value.err) {
+      const log = sim.value.logs?.filter((l) => l.includes("Error Message") || l.includes("failed")).pop();
+      throw new Error(`the pool would refuse this trade${log ? `: ${log.replace(/^Program log: /, "")}` : ""}`);
+    }
+    const data = sim.value.accounts?.[0]?.data;
+    if (!data) throw new Error("could not read the dry run's result");
+    // SPL token account layout: amount is a u64 at byte 64.
+    const after = Number(Buffer.from(data[0] ?? "", "base64").readBigUInt64LE(64));
+    return after - before;
+  }
+
+  /** Swap with the minimum output taken from a dry run just before sending, so the quote matches the program. */
+  async swap(market: PublicKey, direction: SwapDirection, amountIn: number, slippageBps = 100): Promise<string> {
+    const out = await this.simulateSwap(market, direction, amountIn);
+    if (out <= 0) throw new Error("the pool would pay nothing for this trade");
+    return this.pm.send.swap(market, direction, amountIn, Math.floor((out * (10_000 - slippageBps)) / 10_000));
   }
 
   resolve(market: PublicKey): Promise<string> {
