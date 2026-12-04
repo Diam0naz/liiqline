@@ -64,6 +64,12 @@ export async function hourlyPrices(cfg: CoinGeckoConfig, days: number, nowMs: nu
   return hourlyGrid(points);
 }
 
+/** Prices between two unix times, as CoinGecko returns them (granularity depends on the span). */
+export async function priceRange(cfg: CoinGeckoConfig, fromS: number, toS: number, coin = "solana"): Promise<Point[]> {
+  const body = (await get(cfg, `/coins/${coin}/market_chart/range?vs_currency=usd&from=${fromS}&to=${toS}`)) as { prices: Point[] };
+  return body.prices;
+}
+
 export interface PerpTicker {
   market: string; symbol: string; price: string; index_id: string; contract_type: string;
   funding_rate: number; open_interest: number | null; last_traded_at: number;
