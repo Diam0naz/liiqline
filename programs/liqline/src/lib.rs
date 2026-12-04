@@ -4,6 +4,8 @@ use anchor_lang::solana_program::{
     program::{invoke, invoke_signed},
 };
 
+use pyth_solana_receiver_sdk::price_update::{PriceUpdateV2, VerificationLevel};
+
 declare_id!("A6rdknGB7Xi6DyvtHJXkYttexem7JPturzeW5g82b8Dk");
 
 pub const PM_AMM: Pubkey = pubkey!("GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y");
@@ -11,6 +13,15 @@ pub const METAPLEX: Pubkey = pubkey!("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1
 pub const SPL_TOKEN: Pubkey = pubkey!("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
 const INIT_MARKET: [u8; 8] = [35, 35, 189, 193, 155, 48, 170, 203];
 const RESOLVE_MARKET: [u8; 8] = [155, 23, 80, 173, 46, 74, 23, 239];
+/// Only this key may create markets. Devnet keeper; must be replaced before a mainnet build.
+pub const ADMIN: Pubkey = pubkey!("5WJJj25oZ6H2Xjf5c3JDDyVSnLuAMWhEmoF9JUuDdLW8");
+/// Pyth SOL/USD.
+pub const SOL_USD: [u8; 32] = [
+    0xef, 0x0d, 0x8b, 0x6f, 0xda, 0x2c, 0xeb, 0xa4, 0x1d, 0xa1, 0x5d, 0x40, 0x95, 0xd1, 0xda, 0x39,
+    0x2a, 0x0d, 0x2f, 0x8e, 0xd0, 0xc6, 0xc7, 0xbc, 0x0f, 0x4c, 0xfa, 0xc8, 0xc2, 0x80, 0xb5, 0x6d,
+];
+/// Time after expiry for late proof of a touch, before anyone can settle.
+pub const GRACE_SECS: i64 = 300;
 /// Lent to the authority PDA to pay rent; whatever is left is returned in the same instruction.
 const RENT_FLOAT: u64 = 60_000_000;
 
@@ -99,10 +110,58 @@ pub mod liqline {
         Ok(())
     }
 
-    /// Anyone may call after expiry. The outcome comes only from stored state.
+    /// Anyone may prove a touch with a fully verified Pyth price published inside the window.
+    pub fn record_touch(ctx: Context<RecordTouch>) -> Result<()> {
+        let update = &ctx.accounts.price_update;
+        require!(update.verification_level == VerificationLevel::Full, LiqlineError::BadPrice);
+        let msg = &update.price_message;
+        require!(msg.feed_id == SOL_USD, LiqlineError::BadPrice);
+        let crash = &mut ctx.accounts.crash;
+        require!(
+            msg.publish_time >= crash.start_ts && msg.publish_time <= crash.end_ts,
+            LiqlineError::OutsideWindow
+        );
+        let price = price_e8(msg.price, msg.exponent)?;
+        require!(price <= crash.strike_e8 as u128, LiqlineError::NotTouched);
+        crash.touched = true;
+        Ok(())
+    }
+
+    /// Anyone may call; the program's fees can only go to ADMIN's token account.
+    pub fn withdraw_fees(ctx: Context<WithdrawFees>) -> Result<()> {
+        let a = &ctx.accounts;
+        let amount = {
+            let d = a.from.try_borrow_data()?;
+            require!(d.len() >= 72, LiqlineError::BadTokenAccount);
+            u64::from_le_bytes(d[64..72].try_into().unwrap())
+        };
+        let mut data = vec![3u8]; // SPL Token Transfer
+        data.extend_from_slice(&amount.to_le_bytes());
+        invoke_signed(
+            &Instruction {
+                program_id: SPL_TOKEN,
+                accounts: vec![
+                    AccountMeta::new(a.from.key(), false),
+                    AccountMeta::new(a.to.key(), false),
+                    AccountMeta::new_readonly(a.authority.key(), true),
+                ],
+                data,
+            },
+            &[
+                a.from.to_account_info(),
+                a.to.to_account_info(),
+                a.authority.to_account_info(),
+                a.token_program.to_account_info(),
+            ],
+            &[&[b"authority", &[ctx.bumps.authority]]],
+        )?;
+        Ok(())
+    }
+
+    /// Anyone may call after expiry plus the grace period. The outcome comes only from stored state.
     pub fn resolve(ctx: Context<Resolve>) -> Result<()> {
         let crash = &ctx.accounts.crash;
-        require!(Clock::get()?.unix_timestamp > crash.end_ts, LiqlineError::NotExpired);
+        require!(Clock::get()?.unix_timestamp > crash.end_ts + GRACE_SECS, LiqlineError::NotExpired);
         let mut data = RESOLVE_MARKET.to_vec();
         data.push(if crash.touched { 0 } else { 1 }); // Side::Yes = 0, Side::No = 1
         let ix = Instruction {
@@ -124,6 +183,18 @@ pub mod liqline {
         )?;
         Ok(())
     }
+}
+
+/// Pyth price -> 8 decimals, rounded up so rounding can never create a touch.
+fn price_e8(price: i64, exponent: i32) -> Result<u128> {
+    require!(price > 0 && (-18..=0).contains(&exponent), LiqlineError::BadPrice);
+    let p = price as u128;
+    let shift = exponent + 8;
+    Ok(if shift >= 0 {
+        p * 10u128.pow(shift as u32)
+    } else {
+        p.div_ceil(10u128.pow((-shift) as u32))
+    })
 }
 
 fn system_transfer(from: Pubkey, to: Pubkey, lamports: u64) -> Instruction {
@@ -150,7 +221,7 @@ pub struct CrashMarket {
 
 #[derive(Accounts)]
 pub struct CreateMarket<'info> {
-    #[account(mut)]
+    #[account(mut, address = ADMIN @ LiqlineError::NotAdmin)]
     pub payer: Signer<'info>,
     #[account(init, payer = payer, space = 8 + CrashMarket::INIT_SPACE, seeds = [b"crash", market.key().as_ref()], bump)]
     pub crash: Account<'info, CrashMarket>,
@@ -205,10 +276,67 @@ pub struct Resolve<'info> {
     pub pm_amm: UncheckedAccount<'info>,
 }
 
+#[derive(Accounts)]
+pub struct RecordTouch<'info> {
+    #[account(mut)]
+    pub crash: Account<'info, CrashMarket>,
+    /// Anchor checks this is owned by the Pyth receiver program.
+    pub price_update: Box<Account<'info, PriceUpdateV2>>,
+}
+
+#[derive(Accounts)]
+pub struct WithdrawFees<'info> {
+    /// CHECK: data-less PDA that owns every Liqline market.
+    #[account(seeds = [b"authority"], bump)]
+    pub authority: UncheckedAccount<'info>,
+    /// CHECK: SPL Token requires it to belong to `authority`, which signs.
+    #[account(mut, owner = SPL_TOKEN)]
+    pub from: UncheckedAccount<'info>,
+    /// CHECK: token account; its owner field (bytes 32..64) must be ADMIN.
+    #[account(mut, owner = SPL_TOKEN, constraint = to.try_borrow_data()?.get(32..64) == Some(ADMIN.as_ref()) @ LiqlineError::BadTokenAccount)]
+    pub to: UncheckedAccount<'info>,
+    /// CHECK: fixed address.
+    #[account(address = SPL_TOKEN)]
+    pub token_program: UncheckedAccount<'info>,
+}
+
 #[error_code]
 pub enum LiqlineError {
     #[msg("Strike must be above zero")]
     InvalidStrike,
     #[msg("Market has not expired yet")]
     NotExpired,
+    #[msg("Only the admin can create markets")]
+    NotAdmin,
+    #[msg("Price is not a fully verified SOL/USD price")]
+    BadPrice,
+    #[msg("Price was published outside the market window")]
+    OutsideWindow,
+    #[msg("Price is above the strike")]
+    NotTouched,
+    #[msg("Wrong token account")]
+    BadTokenAccount,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn scales_to_e8() {
+        assert_eq!(price_e8(6_825_041_990, -8).unwrap(), 6_825_041_990);
+        assert_eq!(price_e8(68, 0).unwrap(), 6_800_000_000);
+        assert_eq!(price_e8(6_825_041_990_01, -10).unwrap(), 6_825_041_991); // rounds up
+    }
+    #[test]
+    fn rejects_bad_prices() {
+        assert!(price_e8(0, -8).is_err());
+        assert!(price_e8(-1, -8).is_err());
+        assert!(price_e8(1, 1).is_err());
+        assert!(price_e8(1, -19).is_err());
+    }
+    #[test]
+    fn feed_id_matches_pyth() {
+        let hex: String = SOL_USD.iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(hex, "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d");
+    }
 }
