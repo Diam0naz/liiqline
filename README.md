@@ -12,10 +12,12 @@ Status: **working on Solana devnet** with test money. Not on mainnet yet.
 |---|---|---|
 | Landing page | Explains Liqline, with live numbers from the chain and CoinGecko | `/` |
 | App | Load a position from Jupiter Perps or type it in, see your liquidation risk, buy cover, cash out, prove a crash, settle, claim | `/app` |
-| Step-by-step guide | Shows where you are in the app and what to do next | top of `/app` |
+| Step-by-step guide | Shows where you are and what to do next. Steps 2 (risk) and 3 (cover) open once you enter a position. | top of `/app` |
 | Assistant | A chat panel on every page. It moves you around the app, reads your position and wallet, explains your risk and suggests a cover size. Anything that sends a transaction is a button you press and sign. | bottom right |
 | Monitor | Live dashboard: Pyth vs CoinGecko price, every market, keeper and sponsor wallets, alerts | `/monitor` |
+| Analytics | Usage over time from public transactions: trades, wallets, volume, fees, how markets ended, opening odds vs results. No visitor tracking. | `/analytics` |
 | Proof | Every market, trade and test transaction, with links to check on-chain | `/proof` |
+| Open a market | For the admin wallet only: pick the drop (5% or 10%), the length and the pool seed, check the live strike and starting odds, then open it. Anyone else sees why they can't. | `/admin` |
 | Test wallets | One click gives a new wallet 1,000 test USDC (PREDICT faucet) and 0.01 SOL for fees (our sponsor) | header |
 | Solana program | Creates markets, records a crash from a Pyth price, settles, pays fees to the admin | `programs/liqline` |
 | Keeper bot | Opens a market each day, watches Pyth for a crash, settles and collects | `scripts/keeper` |
@@ -23,12 +25,17 @@ Status: **working on Solana devnet** with test money. Not on mainnet yet.
 
 ### Checked on devnet
 
+- **Opening a market from the browser** (4 Dec 2026). The admin wallet opened a 7-minute test market from `/admin`, and it showed up in the app. A visitor sees the page locked.
 - **Full flow in a real browser** (4 Dec 2026). Steps: new test wallet → buy cover → cash out → buy again → prove the crash with a live Pyth price → settle → claim. Every step confirmed on-chain.
 - **Program rules.** A stranger can settle after the end, and a real Pyth price proves a touch. The program refuses everything it should: a stranger creating a market, a fake price account, a price from outside the market's time, a price above the strike, settling early or twice, and sending fees to anyone but the admin. See `scripts/ownership.ts` and `scripts/touch.ts`.
 - **Keeper, end to end.** It creates a market from Pyth and CoinGecko, settles it after cross-checking CoinGecko, and collects its pool money.
 - **Unit tests.** 36 for the risk math (`packages/core`), 11 for the data clients (`packages/data`), 7 for the market helpers (`packages/markets`), plus Rust tests in the program.
 
 The Proof page links 14 of these transactions so anyone can check them.
+
+### Who can open markets
+
+Only the admin wallet. Our program refuses anyone else, on purpose: it keeps every market the same, with the strike taken from the live Pyth price, starting odds from a year of history, and settlement by the program. Anyone can trade in a market, prove a crash, and settle it. The keeper bot opens the daily market. The admin can also open one from `/admin`.
 
 ## How it works
 
