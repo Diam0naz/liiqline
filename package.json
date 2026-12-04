@@ -4,7 +4,8 @@
   "packageManager": "pnpm@10.32.1",
   "scripts": {
     "gate": "tsx scripts/gate.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "pnpm -r test"
   },
   "dependencies": {
     "@anchor-lang/core": "^1.0.1",

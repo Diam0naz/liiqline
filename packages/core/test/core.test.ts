@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+import * as c from "../src/index";
+const long = (size: number, entry: number, collateral: number): c.Position => ({ side: "long", size, entry, collateral });
+const short = (size: number, entry: number, collateral: number): c.Position => ({ side: "short", size, entry, collateral });
+
+describe("liquidation", () => {
+  it.each([
+    [long(10, 100, 200), 0.05, 800 / 9.5],   // (1000-200)/(10*.95)
+    [long(1, 200, 50), 0, 150],              // (200-50)/1
+    [long(5, 150, 250), 0.2, 125],           // (750-250)/(5*.8)
+    [short(10, 100, 200), 0.05, 1200 / 10.5],
+    [short(1, 200, 50), 0, 250],
+    [short(5, 150, 150), 0.2, 150],          // 900/(5*1.2)
+  ])("%o m=%d", (p, m, want) => {
+    const liq = c.liquidationPrice(p, m)!;
+    expect(liq).toBeCloseTo(want, 9);
+    expect(p.collateral + c.pnl(p, liq)).toBeCloseTo(m * p.size * liq, 9); // defining equation
+  });
+  it("long with full collateral has no liquidation price", () => expect(c.liquidationPrice(long(1, 100, 100), 0.05)).toBeNull());
+  it("distance", () => expect(c.liquidationDistance(100, 80)).toBeCloseTo(0.2));
+  it("rejects bad input", () => expect(() => c.liquidationPrice(long(0, 1, 1), 0.05)).toThrow(RangeError));
+});
+
+describe("shock", () => {
+  it("survives -10%", () => expect(c.shock(long(10, 100, 200), 100, -0.1, 0.05)).toMatchObject({ pnl: -100, equity: 100, liquidated: false }));
+  it("liquidated at -20%", () => expect(c.shock(long(10, 100, 200), 100, -0.2, 0.05).liquidated).toBe(true));
+  it("short liquidated at +20%", () => expect(c.shock(short(10, 100, 200), 100, 0.2, 0.05).liquidated).toBe(true));
+});
+
+describe("funding", () => {
+  it.each([[0.0001, 1, 0.0001], [0.0008, 8, 0.0001], [-0.0004, 4, -0.0001]])("%d over %dh", (r, h, want) => expect(c.hourlyFunding(r, h)).toBeCloseTo(want, 12));
+  it("APR", () => expect(c.fundingApr(0.0001)).toBeCloseTo(0.876));
+  it("long pays", () => expect(c.fundingCostPerDay(10, 100, 0.0001, "long")).toBeCloseTo(2.4));
+  it("short receives", () => expect(c.fundingCostPerDay(10, 100, 0.0001, "short")).toBeCloseTo(-2.4));
+  it("median", () => { expect(c.median([3, 1, 2])).toBe(2); expect(c.median([4, 1, 2, 3])).toBe(2.5); });
+});
+
+describe("touch frequency", () => {
+  it("counts by hand", () => {
+    // starts: 100 -> min 90 hit; 100 -> 90 hit; 90 -> 90 no; 95 -> 95 no
+    const r = c.touchFrequency([100, 100, 90, 95, 96, 97], 0.1, 2);
+    expect(r).toMatchObject({ windows: 4, hits: 2, freq: 0.5 });
+    expect(r.independent).toMatchObject({ windows: 2, hits: 1 }); // starts 0 and 2
+  });
+  it("window end is included", () => expect(c.touchFrequency([100, 100, 90], 0.1, 2).hits).toBe(1));
+  it("rising prices never hit", () => expect(c.touchFrequency([1, 2, 3, 4], 0.05, 2).hits).toBe(0));
+  it("needs one full window", () => expect(() => c.touchFrequency([1, 2], 0.05, 2)).toThrow(RangeError));
+  it("wilson 1/10", () => { const w = c.wilson(1, 10); expect(w.low).toBeCloseTo(0.0179, 4); expect(w.high).toBeCloseTo(0.4042, 4); });
+  it.each([[0, 100], [0.1234, 1234], [1, 9900]])("bps %d", (f, want) => expect(c.startingBps(f)).toBe(want));
+});
+
+describe("hedge", () => {
+  it("strike", () => expect(c.strikePrice(200, 0.05)).toBe(190));
+  it("covers loss at strike", () => expect(c.hedgeShares(long(10, 100, 200), 90)).toBe(100));
+  it("caps at collateral", () => expect(c.hedgeShares(long(10, 100, 50), 90)).toBe(50));
+  it("no loss if strike is above entry", () => expect(c.hedgeShares(long(10, 80, 200), 90)).toBe(0));
+  it("short needs no crash hedge", () => expect(c.hedgeShares(short(10, 100, 200), 90)).toBe(0));
+});

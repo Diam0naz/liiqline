@@ -1,0 +1,105 @@
+/** Pure math: no I/O, no clock, no network. */
+export type Side = "long" | "short";
+export interface Position { side: Side; size: number; entry: number; collateral: number }
+
+function positive(v: number, name: string): void {
+  if (!Number.isFinite(v) || v <= 0) throw new RangeError(`${name} must be > 0`);
+}
+function checkPosition(p: Position): void {
+  positive(p.size, "size"); positive(p.entry, "entry"); positive(p.collateral, "collateral");
+}
+function checkMargin(m: number): void {
+  if (!(m >= 0 && m < 1)) throw new RangeError("maintenance margin must be in [0, 1)");
+}
+
+/** Isolated-margin estimate, fees ignored. null = a long that cannot be liquidated above $0. */
+export function liquidationPrice(p: Position, m: number): number | null {
+  checkPosition(p); checkMargin(m);
+  const n = p.size * p.entry;
+  if (p.side === "short") return (n + p.collateral) / (p.size * (1 + m));
+  const price = (n - p.collateral) / (p.size * (1 - m));
+  return price > 0 ? price : null;
+}
+
+export function liquidationDistance(mark: number, liq: number): number {
+  positive(mark, "mark");
+  return Math.abs(mark - liq) / mark;
+}
+
+export function pnl(p: Position, price: number): number {
+  return p.size * (price - p.entry) * (p.side === "long" ? 1 : -1);
+}
+
+/** Simulate moving the mark by `shock` (-0.1 = -10%). */
+export function shock(p: Position, mark: number, change: number, m: number) {
+  checkPosition(p); checkMargin(m); positive(mark, "mark");
+  const price = mark * (1 + change);
+  positive(price, "shocked price");
+  const gain = pnl(p, price);
+  const equity = p.collateral + gain;
+  return { price, pnl: gain, equity, liquidated: equity <= m * p.size * price };
+}
+
+/** Rate for one interval -> hourly. `rate` is a fraction (0.0001 = 0.01%). */
+export function hourlyFunding(rate: number, intervalHours: number): number {
+  positive(intervalHours, "intervalHours");
+  return rate / intervalHours;
+}
+export const fundingApr = (hourly: number): number => hourly * 24 * 365;
+
+/** Positive = the trader pays. Positive funding means longs pay shorts. */
+export function fundingCostPerDay(size: number, mark: number, hourly: number, side: Side): number {
+  return Math.abs(size * mark) * hourly * 24 * (side === "long" ? 1 : -1);
+}
+
+export function median(xs: readonly number[]): number {
+  if (xs.length === 0) throw new RangeError("median of empty list");
+  const s = [...xs].sort((a, b) => a - b);
+  const mid = s.length >> 1;
+  return s.length % 2 ? s[mid]! : (s[mid - 1]! + s[mid]!) / 2;
+}
+
+export function wilson(hits: number, n: number, z = 1.96): { low: number; high: number } {
+  if (n <= 0 || hits < 0 || hits > n) throw new RangeError("invalid hits/n");
+  const f = hits / n, z2 = z * z, d = 1 + z2 / n;
+  const c = (f + z2 / (2 * n)) / d;
+  const h = (z * Math.sqrt((f * (1 - f)) / n + z2 / (4 * n * n))) / d;
+  return { low: Math.max(0, c - h), high: Math.min(1, c + h) };
+}
+
+/** `prices` must be evenly spaced hourly. Only complete windows are counted. */
+export function touchFrequency(prices: readonly number[], k: number, horizon = 24) {
+  if (!(k > 0 && k < 1)) throw new RangeError("k must be in (0, 1)");
+  if (!Number.isInteger(horizon) || horizon < 1) throw new RangeError("horizon must be a positive integer");
+  prices.forEach((p) => positive(p, "price"));
+  const windows = prices.length - horizon;
+  if (windows < 1) throw new RangeError("not enough prices");
+  let hits = 0, indWindows = 0, indHits = 0;
+  for (let t = 0; t < windows; t++) {
+    const hit = Math.min(...prices.slice(t, t + horizon + 1)) <= prices[t]! * (1 - k);
+    if (hit) hits++;
+    if (t % horizon === 0) { indWindows++; if (hit) indHits++; }
+  }
+  return {
+    windows, hits, freq: hits / windows,
+    independent: { windows: indWindows, hits: indHits, freq: indHits / indWindows, interval: wilson(indHits, indWindows) },
+  };
+}
+
+/** pm-AMM accepts 100..9900 bps. */
+export function startingBps(freq: number, min = 100, max = 9900): number {
+  if (!(freq >= 0 && freq <= 1)) throw new RangeError("freq must be in [0, 1]");
+  return Math.min(max, Math.max(min, Math.round(freq * 10_000)));
+}
+
+export function strikePrice(s0: number, k: number): number {
+  positive(s0, "s0");
+  if (!(k > 0 && k < 1)) throw new RangeError("k must be in (0, 1)");
+  return s0 * (1 - k);
+}
+
+/** Shares paying $1 on a touch that cover the perp loss at the strike. Shorts gain in a crash: 0. */
+export function hedgeShares(p: Position, strike: number): number {
+  checkPosition(p); positive(strike, "strike");
+  return Math.min(p.collateral, Math.max(0, -pnl(p, strike)));
+}
