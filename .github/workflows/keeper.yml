@@ -1,0 +1,50 @@
+name: keeper
+
+# Every hour: create today's market (only acts once a day), settle ended markets,
+# then watch Pyth for about 50 minutes. GitHub can start scheduled runs late,
+# so there can be gaps with no watcher: drops during a gap cannot be proven.
+on:
+  schedule:
+    - cron: "0 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: keeper
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  keeper:
+    # Off until the repo variable KEEPER_ENABLED is set to "true" (after the secrets are added).
+    if: vars.KEEPER_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 58
+    env:
+      NEXT_PUBLIC_CLUSTER: ${{ vars.CLUSTER || 'devnet' }}
+      KEEPER_RPC_URL: ${{ secrets.KEEPER_RPC_URL }}
+      KEEPER_KEYPAIR: ${{ secrets.KEEPER_KEYPAIR }}
+      COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
+      COINGECKO_API_BASE: ${{ vars.COINGECKO_API_BASE }}
+      MARKET_STRIKES: ${{ vars.MARKET_STRIKES || '5' }}
+      MARKET_SEED_USDC: ${{ vars.MARKET_SEED_USDC || '10' }}
+      CREATE_HOUR_UTC: ${{ vars.CREATE_HOUR_UTC || '14' }}
+      LOOKBACK_DAYS: ${{ vars.LOOKBACK_DAYS || '365' }}
+      WATCH_MINUTES: "50"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Create today's market
+        run: node --import tsx scripts/keeper/create-markets.ts
+      - name: Settle ended markets
+        # Exit code 2 = a CoinGecko/Pyth disagreement: the run fails so GitHub emails you.
+        run: node --import tsx scripts/keeper/resolve-markets.ts
+      - name: Watch for touches
+        if: always()
+        run: node --import tsx scripts/keeper/watch-touches.ts
