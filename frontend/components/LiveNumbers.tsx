@@ -16,7 +16,7 @@ export function LiveNumbers() {
 
   const five = md?.touch["5"];
   const items = [
-    { big: five ? `1 in ${Math.round(1 / five.freq)}` : "…", label: `days SOL fell 5% within 24 hours (last ${md?.lookbackDays ?? 365} days)`, note: "Data by CoinGecko", color: "bg-rose" },
+    { big: five ? `1 in ${Math.round(1 / five.freq)}` : "…", label: `days SOL fell 5% within 24 hours (last ${md?.lookbackDays ?? 365} days)`, note: "Data by CoinGecko API", color: "bg-rose" },
     { big: stats ? String(stats.totals.markets) : "…", label: "crash markets opened on-chain so far", note: "read from Solana", color: "bg-sun" },
     { big: stats ? String(stats.totals.trades) : "…", label: "trades, including our own tests", note: "read from Solana", color: "bg-sky" },
     { big: stats ? usd(stats.totals.volume) : "…", label: "traded, in test USDC", note: "read from Solana", color: "bg-mint" },

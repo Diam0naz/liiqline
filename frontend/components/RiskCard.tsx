@@ -57,7 +57,7 @@ export function RiskCard({ p, pyth, funding, fundingAt }: { p: PositionInput; py
       </div>
 
       <div className="space-y-2">
-        <p className="label">Funding across SOL perp venues · Data by CoinGecko</p>
+        <p className="label">Funding across SOL perp venues · Data by CoinGecko API</p>
         {funding?.venues.length ? (
           <>
             <p className="text-sm">

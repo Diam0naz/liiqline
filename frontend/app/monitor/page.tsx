@@ -90,7 +90,7 @@ export default function MonitorPage() {
                 <p className="text-xs text-muted">±{d.pyth.conf.toFixed(3)} · {d.pyth.age}s old</p>
               </div>
               <div>
-                <p className="label">CoinGecko · Data by CoinGecko</p>
+                <p className="label">CoinGecko · Data by CoinGecko API</p>
                 <p className="num text-3xl">{d.coingecko ? usd(d.coingecko.price) : "—"}</p>
                 <p className="text-xs text-muted">{d.coingecko ? `as of ${new Date(d.coingecko.at).toISOString().slice(11, 16)} UTC` : "unavailable"}</p>
               </div>
@@ -180,7 +180,7 @@ function PriceChart({ points, strikes, pyth }: { points: [number, number][]; str
         <text x={pad.l} y={H - 6} className="fill-[#6f6b66] text-[10px]">24 h ago</text>
         <text x={W - pad.r} y={H - 6} textAnchor="end" className="fill-[#6f6b66] text-[10px]">now</text>
       </svg>
-      <figcaption className="mt-1 text-xs text-muted">Hourly SOL price · Data by CoinGecko. Hourly points can miss quick drops between hours.</figcaption>
+      <figcaption className="mt-1 text-xs text-muted">Hourly SOL price · Data by CoinGecko API. Hourly points can miss quick drops between hours.</figcaption>
     </figure>
   );
 }

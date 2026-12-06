@@ -202,7 +202,7 @@ function MarketCard({ m, pyth, position, history, historyAt, liqline, usdcBalanc
           <ShowMath info={{ formula: "P = Φ((y − x) / L_eff), reserves rescaled to now", inputs: { x: state.x.toFixed(0), y: state.y.toFixed(0), L_eff: state.lEff.toFixed(0) }, source: "pm-AMM market account (chain)" }} />
         </div>
         {m.strikePct !== null && <div>
-          <p className="label">How often a −{m.strikePct}% touch happened · Data by CoinGecko</p>
+          <p className="label">How often a −{m.strikePct}% touch happened · Data by CoinGecko API</p>
           {hist ? (
             <>
               <p className="num text-xl">{pct(hist.freq)} <span className="text-sm text-muted">(range {pct(hist.nonOverlapping.interval.low)}–{pct(hist.nonOverlapping.interval.high)})</span></p>

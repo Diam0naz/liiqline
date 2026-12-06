@@ -26,7 +26,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <Header />
           <main className="mx-auto max-w-5xl space-y-6 px-4 pb-16">{children}</main>
           <footer className="border-t-2 border-ink bg-white px-4 py-6 text-xs text-muted"><div className="mx-auto max-w-5xl">
-            Prices: Pyth (settlement), CoinGecko (history and funding, Data by CoinGecko), Jupiter Perps (positions).
+            Prices: Pyth (settlement), CoinGecko (history and funding, Data by CoinGecko API), Jupiter Perps (positions).
             Markets run on the PREDICT pm-AMM. Devnet uses test money with no value.
             <span className="mt-2 flex gap-4">
               <Link href="/privacy">Privacy</Link>

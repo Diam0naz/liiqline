@@ -132,7 +132,7 @@ export default function AdminPage() {
             <div><dt className="label">Question</dt><dd className="mt-1 font-semibold">{plan.name}</dd></div>
             <div><dt className="label">SOL now (Pyth)</dt><dd className="num mt-1 text-lg">{usd(pyth!.price)} <span className="text-xs text-muted">{plan.age}s old</span></dd></div>
             <div><dt className="label">Strike</dt><dd className="num mt-1 text-lg">{usd(plan.strike)}</dd></div>
-            <div><dt className="label">Starting odds of YES</dt><dd className="num mt-1 text-lg">{pct(plan.startBps / 10_000)}</dd><dd className="text-xs text-muted">How often SOL fell {strikePct}% within a day last year · Data by CoinGecko</dd></div>
+            <div><dt className="label">Starting odds of YES</dt><dd className="num mt-1 text-lg">{pct(plan.startBps / 10_000)}</dd><dd className="text-xs text-muted">How often SOL fell {strikePct}% within a day last year · Data by CoinGecko API</dd></div>
             <div><dt className="label">Ends</dt><dd className="mt-1">{new Date(plan.endTs * 1000).toISOString().replace("T", " ").slice(0, 16)} UTC</dd></div>
             <div><dt className="label">You pay</dt><dd className="mt-1">{usd(seedUsdc || 0)} USDC into the pool, plus a little SOL for account rent. You collect the pool back after settling.</dd></div>
           </dl>

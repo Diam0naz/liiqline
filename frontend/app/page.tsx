@@ -21,7 +21,7 @@ const FAQ = [
   { q: "Is this real money?", a: IS_DEVNET ? "Not yet. The app runs on Solana devnet with test USDC that has no value. You can try everything for free." : "Yes. Markets use real USDC on Solana mainnet." },
   { q: "What if SOL drops and bounces back quickly?", a: "Cover pays if SOL touches the line at any moment, even if it recovers. But someone has to prove it with a Pyth price from that moment. Our bot checks every hour, so a very quick drop could be missed, and the market would settle NO." },
   { q: "Do I need a wallet?", a: IS_DEVNET ? "No. Press “Try with a test wallet” in the app and we fund a fresh wallet with test money." : "Yes, a Solana wallet such as Phantom or Solflare." },
-  { q: "Who sets the price of cover?", a: "The PREDICT pm-AMM pool. It opens at how often a 5% drop happened over the last year (Data by CoinGecko), then moves as people buy and sell." },
+  { q: "Who sets the price of cover?", a: "The PREDICT pm-AMM pool. It opens at how often a 5% drop happened over the last year (Data by CoinGecko API), then moves as people buy and sell." },
 ];
 
 export default function Landing() {

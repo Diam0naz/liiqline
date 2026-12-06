@@ -117,7 +117,7 @@ export default function AnalyticsPage() {
               </div>
               <p className="text-sm text-muted">
                 {view.settled.length} daily market{view.settled.length === 1 ? "" : "s"} settled so far.
-                {md?.touch["5"] && <> Over the last year SOL touched −5% within a day {pct(md.touch["5"].freq)} of the time (Data by CoinGecko), so about 1 market in {Math.round(1 / md.touch["5"].freq)} should end YES.</>}
+                {md?.touch["5"] && <> Over the last year SOL touched −5% within a day {pct(md.touch["5"].freq)} of the time (Data by CoinGecko API), so about 1 market in {Math.round(1 / md.touch["5"].freq)} should end YES.</>}
               </p>
             </div>
 
