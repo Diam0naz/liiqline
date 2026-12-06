@@ -1,0 +1,35 @@
+{
+ "at": "2026-12-06T05:37:11.759Z",
+ "cluster": "devnet",
+ "market": "BCUvtfZopYCVZ4XCVobQEpoHF9THQMqYWm5B8qwavKvY",
+ "owner": "m3DgSZse39x4LeBKJuZtUYgX8Sy2kVkeFEJ1dowR7pn",
+ "assistant": "GVGk6iHJwPR7wFpTMi7vZUJxiVRDgswBtQVqwJGenxP",
+ "vault": "7AFUSBzB3XeHYs45EEehyPKogwTFpQiPo2M9JLuQ1KUm",
+ "results": [
+  {
+   "check": "1 assistant buys YES into the vault",
+   "ok": true,
+   "detail": "2.262154 YES (5c6z25vFMkUz6vt1CtgSWQmg7y7RUiaN7YtMLHQVZr5gTRNu1jjcwaKUCjy7LV22EQyKPA6DuCUYmUUaV9vDoE1b)"
+  },
+  {
+   "check": "2 crash proven",
+   "ok": true,
+   "detail": "by this test (2VVGgGzJpbLxJnysaBXNsykmu5tcvqqxzEpzXDwDWTDnHEqAosam1wEmPsPumVfrfhvh2KFUHKnPZATAH1y3cuPj)"
+  },
+  {
+   "check": "3 market settled YES",
+   "ok": true,
+   "detail": "winning side 1"
+  },
+  {
+   "check": "4 winnings go into the vault",
+   "ok": true,
+   "detail": "2.262154 USDC for 2.262154 YES, sent by the assistant's key (5XErTPbFoK38Li7k4G5H9WDqzhkmqb9Tbyr6aTjDBa97tmDYHEfVrv9LQgsrSvpV5hdoFXtdRZSXoWCJphQrzn9L)"
+  },
+  {
+   "check": "5 owner withdraws the winnings",
+   "ok": true,
+   "detail": "2.962154 USDC to the owner's wallet (38nqNUgp3N571yjrHurwWmkPTMEbv3V3hLAztJqNaRGc7LuTQGbSvb8u8qezxtottyDzvEcDJi7b3Mr1qPpbqVCL)"
+  }
+ ]
+}
