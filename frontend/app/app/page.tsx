@@ -7,6 +7,7 @@ import { Shield, type TouchHistory } from "@/components/Shield";
 import { usd } from "@/components/ShowMath";
 import { useMarkets } from "@/lib/useMarkets";
 import { useBurner, useSigner } from "@/lib/wallet";
+import { VaultPanel } from "@/components/VaultPanel";
 import { Guide } from "@/components/Guide";
 import { usePosition } from "@/lib/position";
 import { FAUCET, IS_DEVNET } from "@/lib/config";
@@ -94,6 +95,7 @@ export default function Home() {
       ) : (
         !error && !data && <p className="text-sm text-faint">Loading markets…</p>
       )}
+      {data && signer.liqline && <div id="vault" className="scroll-mt-6"><VaultPanel liqline={signer.liqline} markets={data.markets} walletUsdc={data.usdc} onDone={() => void reload()} /></div>}
     </>
   );
 }
