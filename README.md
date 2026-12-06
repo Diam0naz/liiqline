@@ -12,8 +12,10 @@ Status: **working on Solana devnet** with test money. Not on mainnet yet.
 |---|---|---|
 | Landing page | Explains Liqline, with live numbers from the chain and CoinGecko | `/` |
 | App | Load a position from Jupiter Perps or type it in, see your liquidation risk, buy cover, cash out, prove a crash, settle, claim | `/app` |
+| Position checkup | Paste any wallet address, no connection needed. For each SOL perp position on Jupiter Perps it says how far SOL can fall before liquidation, how often SOL fell that far within a day over the last year, and what cover in an open market would cost and pay, with a value check. | `/checkup` |
+| Value check | On every open market: the YES price next to how often SOL fell as far as the strike is below the live price, in the same number of hours, over the last year (CoinGecko hourly prices, with a 95% range). It says whether cover looks cheap, fair or expensive next to that history, and shows the math. | market cards, `/api/value` |
 | Step-by-step guide | Shows where you are and what to do next. Steps 2 (risk) and 3 (cover) open once you enter a position. | top of `/app` |
-| Assistant | A chat panel on every page. It moves you around the app, reads your position and wallet, explains your risk and suggests a cover size. Anything that sends a transaction is a button you press and sign. With a test wallet you can switch on "Let the assistant trade": it then buys, cashes out, proves, settles and claims by itself, within a per-buy and per-day USDC limit you set. A real wallet always signs each trade. | bottom right |
+| Assistant | A chat panel on every page. It moves you around the app, reads your position and wallet, runs a checkup on any wallet address, explains your risk and suggests a cover size. It reads the value check before it quotes or buys cover, says whether the price looks cheap or expensive next to history, and names its sources (Pyth, CoinGecko, Jupiter Perps, the market account). Anything that sends a transaction is a button you press and sign. With a test wallet you can switch on "Let the assistant trade": it then buys, cashes out, proves, settles and claims by itself, within a per-buy and per-day USDC limit you set. It holds back from cover that looks expensive and says why, unless you tell it to go ahead. A real wallet always signs each trade. | bottom right |
 | Monitor | Live dashboard: Pyth vs CoinGecko price, every market, keeper and sponsor wallets, alerts | `/monitor` |
 | Analytics | Usage over time from public transactions: trades, wallets, volume, fees, how markets ended, opening odds vs results. No visitor tracking. | `/analytics` |
 | Proof | Every market, trade and test transaction, with links to check on-chain | `/proof` |
@@ -26,6 +28,7 @@ Status: **working on Solana devnet** with test money. Not on mainnet yet.
 
 ### Checked on devnet
 
+- **Position checkup and value check** (6 Dec 2026). In a real browser, the checkup loaded a live mainnet SOL long (4.30 SOL at 1.1x, liquidation $23.76) and said SOL never fell 59.8% within a day last year. It offered 21.25 YES shares for about $14.64 in the open market, and the value check called that cover expensive: the market charged 16.6% for a touch, while SOL fell 8.4% within 18 hours only 1.2% of the time last year (likely 0.6–2.7%). The market card, the assistant and the checkup gave the same verdict. A bad address gets a plain sentence.
 - **Trading stops after a crash** (5 Dec 2026). The daily market was touched and its YES still sold at 0.5%: 1 USDC bought 12.43 YES, each certain to pay 1 USDC. The keeper's watcher pulled its liquidity, and the same buy is now refused ("insufficient liquidity").
 - **Claim after settle, both outcomes** (4 Dec 2026). In a real browser, a new test wallet bought YES in two 6-minute test markets: one with the strike above the live price (YES wins), one far below (NO wins). The keeper's watcher proved the crash on its own, 28 seconds after the market opened. The wallet settled both markets and claimed $2.00 from the YES market (USDC went from $999.48 to $1,001.48). The NO market showed "nothing to claim" and no Claim button.
 - **Cash out from a pool pushed to 100%** (4 Dec 2026). A 49.49-share buy pushed a 10 USDC pool's YES price to 100%. Our local pool quote was then about 47% too high, so cash-out failed with "slippage exceeded". Every buy and cash-out now dry-runs the trade on the chain first and takes its minimum from the program's own answer. The same cash-out then went through for $26.43.
@@ -36,7 +39,7 @@ Status: **working on Solana devnet** with test money. Not on mainnet yet.
 - **Full flow in a real browser** (4 Dec 2026). Steps: new test wallet → buy cover → cash out → buy again → prove the crash with a live Pyth price → settle → claim. Every step confirmed on-chain.
 - **Program rules.** A stranger can settle after the end, and a real Pyth price proves a touch. The program refuses everything it should: a stranger creating a market, a fake price account, a price from outside the market's time, a price above the strike, settling early or twice, and sending fees to anyone but the admin. See `scripts/ownership.ts` and `scripts/touch.ts`.
 - **Keeper, end to end.** It creates a market from Pyth and CoinGecko, settles it after cross-checking CoinGecko, and collects its pool money.
-- **Unit tests.** 36 for the risk math (`packages/core`), 11 for the data clients (`packages/data`), 7 for the market helpers (`packages/markets`), plus Rust tests in the program.
+- **Unit tests.** 43 for the risk and value math (`packages/core`), 11 for the data clients (`packages/data`), 7 for the market helpers (`packages/markets`), plus Rust tests in the program.
 
 The Proof page links 14 of the earlier transactions so anyone can check them.
 
@@ -112,9 +115,10 @@ pnpm gate                                                  # create → trade �
 ## Limits we know about
 
 - **Trading stops only while the keeper runs.** The pool program allows settling only after a market's end time, so we can't settle the moment a crash is proven. Instead the keeper pulls its liquidity. If the keeper is down when a crash is proven, the pool keeps selling YES at the old price until the keeper's next run.
-- **The watcher has short gaps.** The GitHub workflow is scheduled every 15 minutes, runs one at a time, and checks Pyth every 5 seconds for about 50 minutes. When one run ends, the next waiting run starts, but it needs about a minute to install, and GitHub sometimes skips scheduled runs. A quick drop during a gap can go unproven, and the market would then settle NO. Anyone can prove a touch, but someone has to be watching.
+- **The watcher has short gaps.** The GitHub workflow is scheduled every 15 minutes, runs one at a time, and checks Pyth every 5 seconds for about 50 minutes. When one run ends, the next waiting run starts, but it needs about a minute to install. In practice GitHub throttles scheduled runs hard: on 5 and 6 Dec the watcher started only about every 10 hours, so most of each day was unwatched. A quick drop during a gap can go unproven, and the market would then settle NO. Anyone can prove a touch, but someone has to be watching.
 - **Pools are small on devnet.** Each market starts with 10 test USDC, so large orders move the price a lot: a big buy can push it close to 100%, and cashing out right away then returns much less than was paid. The app warns you before you buy.
 - **Jupiter positions come from mainnet**, while our markets run on devnet for now.
+- **History is one opinion.** The value check compares with the last year of hourly prices. Hourly prices miss drops that recover within the hour, and the next day need not look like last year.
 - **Funding data is rough.** CoinGecko rounds funding rates and doesn't say their interval, so we show them without turning them into a daily cost.
 - **Keys are set for devnet.** The admin address in the program is the devnet keeper, and the keeper also holds the upgrade key. Both change before mainnet.
 - **Some limits are in memory.** The rate limits on the assistant and on test-wallet SOL reset when the server restarts.
