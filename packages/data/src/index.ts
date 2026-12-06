@@ -4,13 +4,16 @@ export type Point = readonly [ms: number, price: number];
 const HOUR = 3_600_000, DAY = 24 * HOUR;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-async function get(cfg: CoinGeckoConfig, path: string): Promise<unknown> {
+/** `revalidate` (seconds) lets Next.js keep the answer in its data cache, shared by every server instance; elsewhere it is ignored. */
+async function get(cfg: CoinGeckoConfig, path: string, revalidate?: number): Promise<unknown> {
   const header = cfg.base.includes("pro-api") ? "x-cg-pro-api-key" : "x-cg-demo-api-key";
   for (let attempt = 0; ; attempt++) {
     const last = attempt >= 5;
     let res: Response;
     try {
-      res = await fetch(cfg.base + path, { headers: { [header]: cfg.key }, signal: AbortSignal.timeout(30_000) });
+      const init: RequestInit & { next?: { revalidate: number } } = { headers: { [header]: cfg.key }, signal: AbortSignal.timeout(30_000) };
+      if (revalidate) init.next = { revalidate };
+      res = await fetch(cfg.base + path, init);
     } catch (e) {
       if (last) throw e;
       await sleep(1500 * (attempt + 1));
@@ -47,8 +50,11 @@ export function hourlyGrid(points: readonly Point[], maxGap = 3) {
   return { prices, filled, fromMs: first * HOUR, toMs: last * HOUR };
 }
 
-/** Up to 365 days of hourly prices, in 90-day chunks (longer requests return daily data). */
-export async function hourlyPrices(cfg: CoinGeckoConfig, days: number, nowMs: number, coin = "solana") {
+/**
+ * Up to 365 days of hourly prices, in 90-day chunks (longer requests return daily data).
+ * Pass `revalidate` with an hour-rounded `nowMs` to share the answer through Next.js' data cache.
+ */
+export async function hourlyPrices(cfg: CoinGeckoConfig, days: number, nowMs: number, coin = "solana", revalidate?: number) {
   if (!(days >= 2 && days <= 365)) throw new RangeError("days must be in [2, 365]");
   const points: Point[] = [];
   // Exactly 365 days can fall just outside the plan's history limit: keep one hour of margin.
@@ -56,7 +62,7 @@ export async function hourlyPrices(cfg: CoinGeckoConfig, days: number, nowMs: nu
   for (let from = start; from < nowMs; from += 90 * DAY) {
     const to = Math.min(from + 90 * DAY, nowMs);
     const lo = to - from <= DAY ? to - 2 * DAY : from; // spans of a day or less may not be hourly
-    const body = (await get(cfg, `/coins/${coin}/market_chart/range?vs_currency=usd&from=${Math.floor(lo / 1000)}&to=${Math.floor(to / 1000)}`)) as { prices: Point[] };
+    const body = (await get(cfg, `/coins/${coin}/market_chart/range?vs_currency=usd&from=${Math.floor(lo / 1000)}&to=${Math.floor(to / 1000)}`, revalidate)) as { prices: Point[] };
     const p = body.prices;
     if (p.length < 2 || (p[p.length - 1]![0] - p[0]![0]) / (p.length - 1) > 1.5 * HOUR) throw new Error("CoinGecko did not return hourly data");
     points.push(...p);

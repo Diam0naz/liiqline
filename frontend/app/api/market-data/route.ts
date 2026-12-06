@@ -16,7 +16,7 @@ export async function GET() {
   try {
     const now = Date.now();
     const lookback = Number(process.env.LOOKBACK_DAYS || 365);
-    const [history, perps] = await Promise.all([hourlyPrices({ base, key }, lookback, now), fetchSolPerps({ base, key }, now)]);
+    const [history, perps] = await Promise.all([hourlyPrices({ base, key }, lookback, Math.floor(now / 3_600_000) * 3_600_000, "solana", 3600), fetchSolPerps({ base, key }, now)]);
     const touch = Object.fromEntries([5, 10].map((k) => {
       const t = touchFrequency(history.prices, k / 100);
       return [k, { hits: t.hits, windows: t.windows, freq: t.freq, nonOverlapping: t.independent }];
