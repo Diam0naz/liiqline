@@ -26,6 +26,13 @@ export * from "./pure";
 
 export const authorityPda = () => PublicKey.findProgramAddressSync([Buffer.from("authority")], LIQLINE)[0];
 export const crashPda = (market: PublicKey) => PublicKey.findProgramAddressSync([Buffer.from("crash"), market.toBuffer()], LIQLINE)[0];
+export const vaultPda = (owner: PublicKey) => PublicKey.findProgramAddressSync([Buffer.from("vault"), owner.toBuffer()], LIQLINE)[0];
+
+/** The assistant's rules for a cover vault. Amounts in raw USDC (6 decimals); the default key = assistant off. */
+export interface VaultRules { agent: PublicKey; maxPerBuy: number; maxPerDay: number; maxPriceBps: number; expiresTs: number }
+export interface CoverVault extends VaultRules { owner: PublicKey; day: number; spentToday: number }
+interface RawVault { owner: PublicKey; agent: PublicKey; maxPerBuy: BN; maxPerDay: BN; maxPriceBps: number; expiresTs: BN; day: BN; spentToday: BN }
+const rulesArg = (r: VaultRules) => ({ agent: r.agent, maxPerBuy: new BN(r.maxPerBuy), maxPerDay: new BN(r.maxPerDay), maxPriceBps: r.maxPriceBps, expiresTs: new BN(r.expiresTs) });
 
 export async function readPythSol(conn: Connection): Promise<PythPrice> {
   const a = await conn.getAccountInfo(PYTH_SOL_USD);
@@ -144,6 +151,75 @@ export class Liqline {
     const lp = await this.pm.fetchLpPosition(market, this.provider.wallet.publicKey);
     if (!lp || lp.shares.isZero()) return null;
     return this.pm.send.withdrawLiquidity(market, lp.shares);
+  }
+
+  // ------------------------------------------------------------ cover vault
+
+  /** The vault's own token accounts (its address is a program address, so it is "off curve"). */
+  vaultAccounts(owner: PublicKey, market?: PublicKey) {
+    const vault = vaultPda(owner);
+    const ata = (mint: PublicKey) => getAssociatedTokenAddressSync(mint, vault, true);
+    return {
+      vault,
+      usdc: ata(this.usdc),
+      yes: market ? ata(this.pm.yesMint(market)) : undefined,
+      no: market ? ata(this.pm.noMint(market)) : undefined,
+    };
+  }
+
+  /** Create the vault's token accounts for a market if missing (idempotent). Paid by `payer`. */
+  vaultAtaIxs(payer: PublicKey, owner: PublicKey, market?: PublicKey) {
+    const vault = vaultPda(owner);
+    const mints = market ? [this.usdc, this.pm.yesMint(market), this.pm.noMint(market)] : [this.usdc];
+    return mints.map((mint) => createAssociatedTokenAccountIdempotentInstruction(payer, getAssociatedTokenAddressSync(mint, vault, true), vault, mint));
+  }
+
+  openVaultIx(owner: PublicKey, rules: VaultRules) {
+    return this.program.methods.openVault!(rulesArg(rules)).accountsPartial({ owner, vault: vaultPda(owner), systemProgram: SystemProgram.programId }).instruction();
+  }
+
+  setRulesIx(owner: PublicKey, rules: VaultRules) {
+    return this.program.methods.setRules!(rulesArg(rules)).accountsPartial({ owner, vault: vaultPda(owner) }).instruction();
+  }
+
+  stopAgentIx(owner: PublicKey) {
+    return this.program.methods.stopAgent!().accountsPartial({ owner, vault: vaultPda(owner) }).instruction();
+  }
+
+  /** The assistant's buy: `agent` signs; USDC comes from the owner's vault and YES goes back into it. */
+  async agentBuyIx(agent: PublicKey, owner: PublicKey, market: PublicKey, amountIn: number, minOutput: number) {
+    const v = this.vaultAccounts(owner, market);
+    // The pool's own accounts for this market (its vault and fee accounts), taken from the SDK's swap builder.
+    const ref = await this.pm.ix.swap({ signer: agent, market, direction: "usdcToYes", amountIn: 1, minOutput: 0 });
+    return this.program.methods.agentBuy!(new BN(amountIn), new BN(minOutput)).accountsPartial({
+      agent, vault: v.vault, crash: crashPda(market), market, collateralMint: this.usdc,
+      yesMint: this.pm.yesMint(market), noMint: this.pm.noMint(market), poolVault: ref.keys[5]!.pubkey,
+      vaultUsdc: v.usdc, vaultYes: v.yes!, vaultNo: v.no!, daoUsdc: ref.keys[9]!.pubkey, creatorUsdc: ref.keys[10]!.pubkey,
+      tokenProgram: TOKEN_PROGRAM_ID, pmAmm: PM_AMM,
+    }).instruction();
+  }
+
+  /** The owner takes `amount` raw units (0 = all) out of one of the vault's token accounts, to `to`. */
+  vaultWithdrawIx(owner: PublicKey, from: PublicKey, to: PublicKey, amount: number) {
+    return this.program.methods.vaultWithdraw!(new BN(amount)).accountsPartial({ owner, vault: vaultPda(owner), from, to, tokenProgram: TOKEN_PROGRAM_ID }).instruction();
+  }
+
+  /** Anyone may claim a settled market's winnings into the vault. `amount` = winning shares, raw. */
+  async vaultClaimIx(owner: PublicKey, market: PublicKey, amount: number) {
+    const v = this.vaultAccounts(owner, market);
+    return this.program.methods.vaultClaim!(new BN(amount)).accountsPartial({
+      vault: v.vault, market, collateralMint: this.usdc, yesMint: this.pm.yesMint(market), noMint: this.pm.noMint(market),
+      poolVault: this.pm.marketVault(market), vaultYes: v.yes!, vaultNo: v.no!, vaultUsdc: v.usdc, tokenProgram: TOKEN_PROGRAM_ID, pmAmm: PM_AMM,
+    }).instruction();
+  }
+
+  async fetchVault(owner: PublicKey): Promise<CoverVault | null> {
+    const acc = (this.program.account as Record<string, { fetchNullable(k: PublicKey): Promise<unknown> }>).coverVault!;
+    const v = (await acc.fetchNullable(vaultPda(owner))) as RawVault | null;
+    return v && {
+      owner: v.owner, agent: v.agent, maxPerBuy: v.maxPerBuy.toNumber(), maxPerDay: v.maxPerDay.toNumber(),
+      maxPriceBps: v.maxPriceBps, expiresTs: v.expiresTs.toNumber(), day: v.day.toNumber(), spentToday: v.spentToday.toNumber(),
+    };
   }
 
   resolve(market: PublicKey): Promise<string> {

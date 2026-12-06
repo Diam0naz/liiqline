@@ -13,6 +13,10 @@ pub const METAPLEX: Pubkey = pubkey!("metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1
 pub const SPL_TOKEN: Pubkey = pubkey!("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
 const INIT_MARKET: [u8; 8] = [35, 35, 189, 193, 155, 48, 170, 203];
 const RESOLVE_MARKET: [u8; 8] = [155, 23, 80, 173, 46, 74, 23, 239];
+const SWAP: [u8; 8] = [248, 198, 158, 145, 225, 117, 135, 200];
+const CLAIM_WINNINGS: [u8; 8] = [161, 215, 24, 59, 14, 236, 242, 221];
+const USDC_TO_YES: u8 = 0; // pm-AMM SwapDirection::UsdcToYes
+const DAY_SECS: i64 = 86_400;
 /// Only this key may create markets. Devnet keeper; must be replaced before a mainnet build.
 pub const ADMIN: Pubkey = pubkey!("5WJJj25oZ6H2Xjf5c3JDDyVSnLuAMWhEmoF9JUuDdLW8");
 /// Pyth SOL/USD.
@@ -183,6 +187,186 @@ pub mod liqline {
         )?;
         Ok(())
     }
+
+    // ------------------------------------------------------------ cover vault
+    //
+    // A vault lets an assistant buy crash cover for its owner without ever being able to take the owner's money.
+    // The vault PDA owns its token accounts. The owner deposits with a plain SPL transfer, and can withdraw
+    // anything at any time or switch the assistant off. The assistant's key can do one thing: buy YES in an
+    // open, untouched Liqline market, with the vault's own USDC, into the vault's own YES account, within the
+    // owner's rules: most per buy, most per day, highest average price per share, and an end date.
+
+    /// The owner opens a vault and sets the assistant's rules.
+    pub fn open_vault(ctx: Context<OpenVault>, rules: VaultRules) -> Result<()> {
+        let v = &mut ctx.accounts.vault;
+        v.owner = ctx.accounts.owner.key();
+        v.bump = ctx.bumps.vault;
+        v.day = 0;
+        v.spent_today = 0;
+        apply_rules(v, rules)
+    }
+
+    /// The owner changes the rules. Pass the default agent key to switch the assistant off.
+    pub fn set_rules(ctx: Context<OwnerOnly>, rules: VaultRules) -> Result<()> {
+        apply_rules(&mut ctx.accounts.vault, rules)
+    }
+
+    /// The owner switches the assistant off at once. Nothing else changes; the money stays in the vault.
+    pub fn stop_agent(ctx: Context<OwnerOnly>) -> Result<()> {
+        ctx.accounts.vault.agent = Pubkey::default();
+        Ok(())
+    }
+
+    /// The assistant buys YES for the owner. Every rule is checked here, and the shares stay in the vault.
+    pub fn agent_buy(ctx: Context<AgentBuy>, amount_in: u64, min_output: u64) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
+        let a = &ctx.accounts;
+        let v = &a.vault;
+        require!(v.agent != Pubkey::default() && a.agent.key() == v.agent, LiqlineError::NotAgent);
+        require!(now < v.expires_ts, LiqlineError::VaultExpired);
+        require!(!a.crash.touched && now < a.crash.end_ts, LiqlineError::MarketClosed);
+        require!(amount_in > 0 && amount_in <= v.max_per_buy, LiqlineError::OverPerBuy);
+        let day = now.div_euclid(DAY_SECS);
+        let spent = if day == v.day { v.spent_today } else { 0 };
+        let spent = spent.checked_add(amount_in).ok_or(LiqlineError::OverPerDay)?;
+        require!(spent <= v.max_per_day, LiqlineError::OverPerDay);
+        let vault_key = v.key();
+        require!(token_field(&a.vault_yes, 32)? == vault_key && token_field(&a.vault_yes, 0)? == a.yes_mint.key(), LiqlineError::BadTokenAccount);
+
+        let before = token_amount(&a.vault_yes)?;
+        let mut data = SWAP.to_vec();
+        data.push(USDC_TO_YES);
+        data.extend_from_slice(&amount_in.to_le_bytes());
+        data.extend_from_slice(&min_output.to_le_bytes());
+        let ix = Instruction {
+            program_id: PM_AMM,
+            accounts: vec![
+                AccountMeta::new(vault_key, true),
+                AccountMeta::new(a.market.key(), false),
+                AccountMeta::new_readonly(a.collateral_mint.key(), false),
+                AccountMeta::new(a.yes_mint.key(), false),
+                AccountMeta::new(a.no_mint.key(), false),
+                AccountMeta::new(a.pool_vault.key(), false),
+                AccountMeta::new(a.vault_usdc.key(), false),
+                AccountMeta::new(a.vault_yes.key(), false),
+                AccountMeta::new(a.vault_no.key(), false),
+                AccountMeta::new(a.dao_usdc.key(), false),
+                AccountMeta::new(a.creator_usdc.key(), false),
+                AccountMeta::new_readonly(a.token_program.key(), false),
+            ],
+            data,
+        };
+        let owner = v.owner;
+        invoke_signed(
+            &ix,
+            &[
+                a.vault.to_account_info(), a.market.to_account_info(), a.collateral_mint.to_account_info(),
+                a.yes_mint.to_account_info(), a.no_mint.to_account_info(), a.pool_vault.to_account_info(),
+                a.vault_usdc.to_account_info(), a.vault_yes.to_account_info(), a.vault_no.to_account_info(),
+                a.dao_usdc.to_account_info(), a.creator_usdc.to_account_info(), a.token_program.to_account_info(),
+                a.pm_amm.to_account_info(),
+            ],
+            &[&[b"vault", owner.as_ref(), &[v.bump]]],
+        )?;
+        let received = token_amount(&a.vault_yes)?.checked_sub(before).ok_or(LiqlineError::BadTokenAccount)?;
+        // Average price per share, fee included, must not exceed the owner's limit: amount_in / received <= bps / 10_000.
+        require!(
+            received > 0 && (amount_in as u128) * 10_000 <= (v.max_price_bps as u128) * (received as u128),
+            LiqlineError::PriceTooHigh
+        );
+        let v = &mut ctx.accounts.vault;
+        v.day = day;
+        v.spent_today = spent;
+        msg!("agent_buy: {} USDC in, {} YES to the vault, {} spent today", amount_in, received, spent);
+        Ok(())
+    }
+
+    /// The owner takes tokens out of the vault, to any account. 0 means everything in that account.
+    pub fn vault_withdraw(ctx: Context<VaultWithdraw>, amount: u64) -> Result<()> {
+        let a = &ctx.accounts;
+        require!(token_field(&a.from, 32)? == a.vault.key(), LiqlineError::BadTokenAccount);
+        let amount = if amount == 0 { token_amount(&a.from)? } else { amount };
+        let mut data = vec![3u8]; // SPL Token Transfer
+        data.extend_from_slice(&amount.to_le_bytes());
+        let owner = a.vault.owner;
+        invoke_signed(
+            &Instruction {
+                program_id: SPL_TOKEN,
+                accounts: vec![
+                    AccountMeta::new(a.from.key(), false),
+                    AccountMeta::new(a.to.key(), false),
+                    AccountMeta::new_readonly(a.vault.key(), true),
+                ],
+                data,
+            },
+            &[a.from.to_account_info(), a.to.to_account_info(), a.vault.to_account_info(), a.token_program.to_account_info()],
+            &[&[b"vault", owner.as_ref(), &[a.vault.bump]]],
+        )?;
+        Ok(())
+    }
+
+    /// Anyone may claim a settled market's winnings for a vault. They can only go into the vault's own USDC account.
+    pub fn vault_claim(ctx: Context<VaultClaim>, amount: u64) -> Result<()> {
+        let a = &ctx.accounts;
+        let vault_key = a.vault.key();
+        require!(token_field(&a.vault_usdc, 32)? == vault_key, LiqlineError::BadTokenAccount);
+        let mut data = CLAIM_WINNINGS.to_vec();
+        data.extend_from_slice(&amount.to_le_bytes());
+        let ix = Instruction {
+            program_id: PM_AMM,
+            accounts: vec![
+                AccountMeta::new(vault_key, true),
+                AccountMeta::new_readonly(a.market.key(), false),
+                AccountMeta::new_readonly(a.collateral_mint.key(), false),
+                AccountMeta::new(a.yes_mint.key(), false),
+                AccountMeta::new(a.no_mint.key(), false),
+                AccountMeta::new(a.pool_vault.key(), false),
+                AccountMeta::new(a.vault_yes.key(), false),
+                AccountMeta::new(a.vault_no.key(), false),
+                AccountMeta::new(a.vault_usdc.key(), false),
+                AccountMeta::new_readonly(a.token_program.key(), false),
+            ],
+            data,
+        };
+        let owner = a.vault.owner;
+        invoke_signed(
+            &ix,
+            &[
+                a.vault.to_account_info(), a.market.to_account_info(), a.collateral_mint.to_account_info(),
+                a.yes_mint.to_account_info(), a.no_mint.to_account_info(), a.pool_vault.to_account_info(),
+                a.vault_yes.to_account_info(), a.vault_no.to_account_info(), a.vault_usdc.to_account_info(),
+                a.token_program.to_account_info(), a.pm_amm.to_account_info(),
+            ],
+            &[&[b"vault", owner.as_ref(), &[a.vault.bump]]],
+        )?;
+        Ok(())
+    }
+}
+
+fn apply_rules(v: &mut CoverVault, r: VaultRules) -> Result<()> {
+    require!(r.max_price_bps > 0 && r.max_price_bps <= 10_000, LiqlineError::BadRules);
+    require!(r.max_per_buy <= r.max_per_day, LiqlineError::BadRules);
+    require!(r.agent == Pubkey::default() || r.expires_ts > Clock::get()?.unix_timestamp, LiqlineError::BadRules);
+    v.agent = r.agent;
+    v.max_per_buy = r.max_per_buy;
+    v.max_per_day = r.max_per_day;
+    v.max_price_bps = r.max_price_bps;
+    v.expires_ts = r.expires_ts;
+    Ok(())
+}
+
+/// A 32-byte field of an SPL token account: 0 = mint, 32 = owner.
+fn token_field(acc: &AccountInfo, at: usize) -> Result<Pubkey> {
+    require!(*acc.owner == SPL_TOKEN, LiqlineError::BadTokenAccount);
+    let d = acc.try_borrow_data()?;
+    let bytes: [u8; 32] = d.get(at..at + 32).ok_or(LiqlineError::BadTokenAccount)?.try_into().unwrap();
+    Ok(Pubkey::new_from_array(bytes))
+}
+
+fn token_amount(acc: &AccountInfo) -> Result<u64> {
+    require!(*acc.owner == SPL_TOKEN, LiqlineError::BadTokenAccount);
+    let d = acc.try_borrow_data()?;
+    Ok(u64::from_le_bytes(d.get(64..72).ok_or(LiqlineError::BadTokenAccount)?.try_into().unwrap()))
 }
 
 /// Pyth price -> 8 decimals, rounded up so rounding can never create a touch.
@@ -217,6 +401,144 @@ pub struct CrashMarket {
     pub start_ts: i64,
     pub end_ts: i64,
     pub touched: bool,
+}
+
+/// The assistant's rules, set by the vault's owner. Amounts in raw USDC (6 decimals).
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Copy)]
+pub struct VaultRules {
+    /// The key allowed to buy; the default key means nobody.
+    pub agent: Pubkey,
+    pub max_per_buy: u64,
+    pub max_per_day: u64,
+    /// Highest average price per YES share, fee included, in basis points of 1 USDC.
+    pub max_price_bps: u16,
+    pub expires_ts: i64,
+}
+
+#[account]
+#[derive(InitSpace)]
+pub struct CoverVault {
+    pub owner: Pubkey,
+    pub agent: Pubkey,
+    pub max_per_buy: u64,
+    pub max_per_day: u64,
+    pub max_price_bps: u16,
+    pub expires_ts: i64,
+    /// UTC day (unix time / 86400) that `spent_today` counts.
+    pub day: i64,
+    pub spent_today: u64,
+    pub bump: u8,
+}
+
+#[derive(Accounts)]
+pub struct OpenVault<'info> {
+    #[account(mut)]
+    pub owner: Signer<'info>,
+    #[account(init, payer = owner, space = 8 + CoverVault::INIT_SPACE, seeds = [b"vault", owner.key().as_ref()], bump)]
+    pub vault: Account<'info, CoverVault>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct OwnerOnly<'info> {
+    pub owner: Signer<'info>,
+    #[account(mut, has_one = owner, seeds = [b"vault", owner.key().as_ref()], bump = vault.bump)]
+    pub vault: Account<'info, CoverVault>,
+}
+
+#[derive(Accounts)]
+pub struct AgentBuy<'info> {
+    pub agent: Signer<'info>,
+    #[account(mut, seeds = [b"vault", vault.owner.as_ref()], bump = vault.bump)]
+    pub vault: Account<'info, CoverVault>,
+    /// Only Liqline's own markets: a market the assistant created itself is not one of these.
+    #[account(has_one = market, seeds = [b"crash", market.key().as_ref()], bump)]
+    pub crash: Account<'info, CrashMarket>,
+    /// CHECK: bound to `crash`; checked by pm-AMM.
+    #[account(mut)]
+    pub market: UncheckedAccount<'info>,
+    /// CHECK: checked by pm-AMM.
+    pub collateral_mint: UncheckedAccount<'info>,
+    /// CHECK: checked by pm-AMM.
+    #[account(mut)]
+    pub yes_mint: UncheckedAccount<'info>,
+    /// CHECK: checked by pm-AMM.
+    #[account(mut)]
+    pub no_mint: UncheckedAccount<'info>,
+    /// CHECK: the market's USDC vault; checked by pm-AMM.
+    #[account(mut)]
+    pub pool_vault: UncheckedAccount<'info>,
+    /// CHECK: pm-AMM requires it to belong to the signer, which is the vault.
+    #[account(mut)]
+    pub vault_usdc: UncheckedAccount<'info>,
+    /// CHECK: owner and mint checked in the instruction.
+    #[account(mut)]
+    pub vault_yes: UncheckedAccount<'info>,
+    /// CHECK: pm-AMM requires it to belong to the signer, which is the vault.
+    #[account(mut)]
+    pub vault_no: UncheckedAccount<'info>,
+    /// CHECK: checked by pm-AMM.
+    #[account(mut)]
+    pub dao_usdc: UncheckedAccount<'info>,
+    /// CHECK: checked by pm-AMM.
+    #[account(mut)]
+    pub creator_usdc: UncheckedAccount<'info>,
+    /// CHECK: fixed address.
+    #[account(address = SPL_TOKEN)]
+    pub token_program: UncheckedAccount<'info>,
+    /// CHECK: fixed address.
+    #[account(address = PM_AMM)]
+    pub pm_amm: UncheckedAccount<'info>,
+}
+
+#[derive(Accounts)]
+pub struct VaultWithdraw<'info> {
+    pub owner: Signer<'info>,
+    #[account(has_one = owner, seeds = [b"vault", owner.key().as_ref()], bump = vault.bump)]
+    pub vault: Account<'info, CoverVault>,
+    /// CHECK: a token account the vault owns (checked in the instruction).
+    #[account(mut)]
+    pub from: UncheckedAccount<'info>,
+    /// CHECK: any token account the owner chooses; SPL Token checks the mint matches.
+    #[account(mut, owner = SPL_TOKEN)]
+    pub to: UncheckedAccount<'info>,
+    /// CHECK: fixed address.
+    #[account(address = SPL_TOKEN)]
+    pub token_program: UncheckedAccount<'info>,
+}
+
+#[derive(Accounts)]
+pub struct VaultClaim<'info> {
+    #[account(seeds = [b"vault", vault.owner.as_ref()], bump = vault.bump)]
+    pub vault: Account<'info, CoverVault>,
+    /// CHECK: checked by pm-AMM.
+    pub market: UncheckedAccount<'info>,
+    /// CHECK: checked by pm-AMM.
+    pub collateral_mint: UncheckedAccount<'info>,
+    /// CHECK: checked by pm-AMM.
+    #[account(mut)]
+    pub yes_mint: UncheckedAccount<'info>,
+    /// CHECK: checked by pm-AMM.
+    #[account(mut)]
+    pub no_mint: UncheckedAccount<'info>,
+    /// CHECK: the market's USDC vault; checked by pm-AMM.
+    #[account(mut)]
+    pub pool_vault: UncheckedAccount<'info>,
+    /// CHECK: pm-AMM requires it to belong to the signer, which is the vault.
+    #[account(mut)]
+    pub vault_yes: UncheckedAccount<'info>,
+    /// CHECK: pm-AMM requires it to belong to the signer, which is the vault.
+    #[account(mut)]
+    pub vault_no: UncheckedAccount<'info>,
+    /// CHECK: owner checked in the instruction: winnings only go to the vault.
+    #[account(mut)]
+    pub vault_usdc: UncheckedAccount<'info>,
+    /// CHECK: fixed address.
+    #[account(address = SPL_TOKEN)]
+    pub token_program: UncheckedAccount<'info>,
+    /// CHECK: fixed address.
+    #[account(address = PM_AMM)]
+    pub pm_amm: UncheckedAccount<'info>,
 }
 
 #[derive(Accounts)]
@@ -316,6 +638,20 @@ pub enum LiqlineError {
     NotTouched,
     #[msg("Wrong token account")]
     BadTokenAccount,
+    #[msg("This key is not the vault's assistant")]
+    NotAgent,
+    #[msg("The vault's permission has expired")]
+    VaultExpired,
+    #[msg("This market is not open for cover: it ended or the crash is already proven")]
+    MarketClosed,
+    #[msg("Over the most the assistant may spend in one buy")]
+    OverPerBuy,
+    #[msg("Over the most the assistant may spend today")]
+    OverPerDay,
+    #[msg("The average price per share is over the owner's limit")]
+    PriceTooHigh,
+    #[msg("Rules must have a price limit of 1 to 10,000 bps, a per-buy limit no larger than the daily one, and an end date in the future")]
+    BadRules,
 }
 
 #[cfg(test)]

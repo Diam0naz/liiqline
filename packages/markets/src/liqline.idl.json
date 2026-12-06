@@ -7,6 +7,135 @@
   },
   "instructions": [
     {
+      "name": "agent_buy",
+      "docs": [
+        "The assistant buys YES for the owner. Every rule is checked here, and the shares stay in the vault."
+      ],
+      "discriminator": [
+        26,
+        219,
+        253,
+        44,
+        79,
+        91,
+        19,
+        198
+      ],
+      "accounts": [
+        {
+          "name": "agent",
+          "signer": true
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "vault.owner",
+                "account": "CoverVault"
+              }
+            ]
+          }
+        },
+        {
+          "name": "crash",
+          "docs": [
+            "Only Liqline's own markets: a market the assistant created itself is not one of these."
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  114,
+                  97,
+                  115,
+                  104
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true,
+          "relations": [
+            "crash"
+          ]
+        },
+        {
+          "name": "collateral_mint"
+        },
+        {
+          "name": "yes_mint",
+          "writable": true
+        },
+        {
+          "name": "no_mint",
+          "writable": true
+        },
+        {
+          "name": "pool_vault",
+          "writable": true
+        },
+        {
+          "name": "vault_usdc",
+          "writable": true
+        },
+        {
+          "name": "vault_yes",
+          "writable": true
+        },
+        {
+          "name": "vault_no",
+          "writable": true
+        },
+        {
+          "name": "dao_usdc",
+          "writable": true
+        },
+        {
+          "name": "creator_usdc",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "pm_amm",
+          "address": "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y"
+        }
+      ],
+      "args": [
+        {
+          "name": "amount_in",
+          "type": "u64"
+        },
+        {
+          "name": "min_output",
+          "type": "u64"
+        }
+      ]
+    },
+    {
       "name": "create_market",
       "docs": [
         "Create a pm-AMM market whose resolution authority is this program's PDA."
@@ -144,6 +273,65 @@
       ]
     },
     {
+      "name": "open_vault",
+      "docs": [
+        "The owner opens a vault and sets the assistant's rules."
+      ],
+      "discriminator": [
+        181,
+        248,
+        228,
+        67,
+        6,
+        175,
+        37,
+        167
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "rules",
+          "type": {
+            "defined": {
+              "name": "VaultRules"
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "record_touch",
       "docs": [
         "Anyone may prove a touch with a fully verified Pyth price published inside the window."
@@ -245,6 +433,259 @@
       "args": []
     },
     {
+      "name": "set_rules",
+      "docs": [
+        "The owner changes the rules. Pass the default agent key to switch the assistant off."
+      ],
+      "discriminator": [
+        66,
+        148,
+        196,
+        43,
+        232,
+        210,
+        174,
+        169
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "signer": true,
+          "relations": [
+            "vault"
+          ]
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "rules",
+          "type": {
+            "defined": {
+              "name": "VaultRules"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "stop_agent",
+      "docs": [
+        "The owner switches the assistant off at once. Nothing else changes; the money stays in the vault."
+      ],
+      "discriminator": [
+        48,
+        122,
+        65,
+        32,
+        186,
+        124,
+        150,
+        236
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "signer": true,
+          "relations": [
+            "vault"
+          ]
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "vault_claim",
+      "docs": [
+        "Anyone may claim a settled market's winnings for a vault. They can only go into the vault's own USDC account."
+      ],
+      "discriminator": [
+        248,
+        247,
+        50,
+        35,
+        235,
+        238,
+        104,
+        183
+      ],
+      "accounts": [
+        {
+          "name": "vault",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "vault.owner",
+                "account": "CoverVault"
+              }
+            ]
+          }
+        },
+        {
+          "name": "market"
+        },
+        {
+          "name": "collateral_mint"
+        },
+        {
+          "name": "yes_mint",
+          "writable": true
+        },
+        {
+          "name": "no_mint",
+          "writable": true
+        },
+        {
+          "name": "pool_vault",
+          "writable": true
+        },
+        {
+          "name": "vault_yes",
+          "writable": true
+        },
+        {
+          "name": "vault_no",
+          "writable": true
+        },
+        {
+          "name": "vault_usdc",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "pm_amm",
+          "address": "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y"
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "vault_withdraw",
+      "docs": [
+        "The owner takes tokens out of the vault, to any account. 0 means everything in that account."
+      ],
+      "discriminator": [
+        98,
+        28,
+        187,
+        98,
+        87,
+        69,
+        46,
+        64
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "signer": true,
+          "relations": [
+            "vault"
+          ]
+        },
+        {
+          "name": "vault",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "from",
+          "writable": true
+        },
+        {
+          "name": "to",
+          "writable": true
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "args": [
+        {
+          "name": "amount",
+          "type": "u64"
+        }
+      ]
+    },
+    {
       "name": "withdraw_fees",
       "docs": [
         "Anyone may call; the program's fees can only go to ADMIN's token account."
@@ -299,6 +740,19 @@
   ],
   "accounts": [
     {
+      "name": "CoverVault",
+      "discriminator": [
+        39,
+        189,
+        14,
+        241,
+        29,
+        136,
+        190,
+        2
+      ]
+    },
+    {
       "name": "CrashMarket",
       "discriminator": [
         243,
@@ -347,9 +801,91 @@
       "code": 6006,
       "name": "BadTokenAccount",
       "msg": "Wrong token account"
+    },
+    {
+      "code": 6007,
+      "name": "NotAgent",
+      "msg": "This key is not the vault's assistant"
+    },
+    {
+      "code": 6008,
+      "name": "VaultExpired",
+      "msg": "The vault's permission has expired"
+    },
+    {
+      "code": 6009,
+      "name": "MarketClosed",
+      "msg": "This market is not open for cover: it ended or the crash is already proven"
+    },
+    {
+      "code": 6010,
+      "name": "OverPerBuy",
+      "msg": "Over the most the assistant may spend in one buy"
+    },
+    {
+      "code": 6011,
+      "name": "OverPerDay",
+      "msg": "Over the most the assistant may spend today"
+    },
+    {
+      "code": 6012,
+      "name": "PriceTooHigh",
+      "msg": "The average price per share is over the owner's limit"
+    },
+    {
+      "code": 6013,
+      "name": "BadRules",
+      "msg": "Rules must have a price limit of 1 to 10,000 bps, a per-buy limit no larger than the daily one, and an end date in the future"
     }
   ],
   "types": [
+    {
+      "name": "CoverVault",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "agent",
+            "type": "pubkey"
+          },
+          {
+            "name": "max_per_buy",
+            "type": "u64"
+          },
+          {
+            "name": "max_per_day",
+            "type": "u64"
+          },
+          {
+            "name": "max_price_bps",
+            "type": "u16"
+          },
+          {
+            "name": "expires_ts",
+            "type": "i64"
+          },
+          {
+            "name": "day",
+            "docs": [
+              "UTC day (unix time / 86400) that `spent_today` counts."
+            ],
+            "type": "i64"
+          },
+          {
+            "name": "spent_today",
+            "type": "u64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
     {
       "name": "CrashMarket",
       "type": {
@@ -489,6 +1025,43 @@
           {
             "name": "posted_slot",
             "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "VaultRules",
+      "docs": [
+        "The assistant's rules, set by the vault's owner. Amounts in raw USDC (6 decimals)."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "agent",
+            "docs": [
+              "The key allowed to buy; the default key means nobody."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "max_per_buy",
+            "type": "u64"
+          },
+          {
+            "name": "max_per_day",
+            "type": "u64"
+          },
+          {
+            "name": "max_price_bps",
+            "docs": [
+              "Highest average price per YES share, fee included, in basis points of 1 USDC."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "expires_ts",
+            "type": "i64"
           }
         ]
       }
