@@ -119,10 +119,16 @@ export function strikePrice(s0: number, k: number): number {
   return s0 * (1 - k);
 }
 
-/** Shares paying $1 on a touch that cover the perp loss at the strike. Shorts gain in a crash: 0. */
-export function hedgeShares(p: Position, strike: number): number {
-  checkPosition(p); positive(strike, "strike");
-  return Math.min(p.collateral, Math.max(0, -pnl(p, strike)));
+/**
+ * Shares paying $1 on a touch that cover the further loss from today's price (`mark`) down to the strike,
+ * capped at the equity left in the position (what liquidation would take). A loss already taken before
+ * today is not covered: cover only protects from now on. Shorts gain in a crash: 0.
+ */
+export function hedgeShares(p: Position, mark: number, strike: number): number {
+  checkPosition(p); positive(mark, "mark"); positive(strike, "strike");
+  if (p.side === "short") return 0;
+  const equity = Math.max(0, p.collateral + pnl(p, mark));
+  return Math.min(equity, Math.max(0, p.size * (mark - strike)));
 }
 
 /** Collateral a long needs so its liquidation price sits at `target`. 0 if already enough. */

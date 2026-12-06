@@ -203,7 +203,7 @@ export async function runTool(name: string, args: Record<string, unknown>, ctx: 
           markets: open.map((m) => {
             const change = m.crash.strike / price - 1;
             const s = shock(p, price, change, p.margin);
-            const shares = hedgeShares(p, m.crash.strike);
+            const shares = hedgeShares(p, price, m.crash.strike);
             const raw = shares > 0 ? usdcForShares(m.account!, "yes", Math.ceil(shares * 1e6)) : 0;
             return {
               market: m.crash.market.toBase58(), strike_usd: r2(m.crash.strike),

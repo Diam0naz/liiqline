@@ -66,10 +66,13 @@ describe("value check", () => {
 
 describe("hedge", () => {
   it("strike", () => expect(c.strikePrice(200, 0.05)).toBe(190));
-  it("covers loss at strike", () => expect(c.hedgeShares(long(10, 100, 200), 90)).toBe(100));
-  it("caps at collateral", () => expect(c.hedgeShares(long(10, 100, 50), 90)).toBe(50));
-  it("no loss if strike is above entry", () => expect(c.hedgeShares(long(10, 80, 200), 90)).toBe(0));
-  it("short needs no crash hedge", () => expect(c.hedgeShares(short(10, 100, 200), 90)).toBe(0));
+  it("covers the loss from today's price to the strike", () => expect(c.hedgeShares(long(10, 100, 200), 100, 90)).toBe(100));
+  it("caps at the equity left", () => expect(c.hedgeShares(long(10, 100, 50), 100, 90)).toBe(50));
+  it("ignores a loss already taken", () => expect(c.hedgeShares(long(10, 200, 1200), 100, 90)).toBe(100)); // not 1,100
+  it("equity left after an earlier loss", () => expect(c.hedgeShares(long(10, 200, 1050), 100, 90)).toBe(50));
+  it("counts gains since entry as equity", () => expect(c.hedgeShares(long(10, 80, 50), 100, 90)).toBe(100));
+  it("nothing when SOL is already at or below the strike", () => expect(c.hedgeShares(long(10, 100, 200), 90, 95)).toBe(0));
+  it("short needs no crash hedge", () => expect(c.hedgeShares(short(10, 100, 200), 100, 90)).toBe(0));
 });
 
 describe("alternatives and payoff", () => {

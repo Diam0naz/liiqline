@@ -146,8 +146,8 @@ function MarketCard({ m, pyth, position, history, historyAt, liqline, usdcBalanc
   const canProve = !crash.touched && !account.resolved && pyth.price <= strike && pyth.publishTime >= crash.startTs && pyth.publishTime <= crash.endTs;
   const hist = m.strikePct !== null ? history?.[String(m.strikePct)] : undefined;
 
-  // Suggested hedge: cover the perp's loss if SOL reaches the strike (longs only).
-  const suggested = position ? hedgeShares(position, strike) : 0;
+  // Suggested hedge: cover the further loss from today's Pyth price down to the strike (longs only).
+  const suggested = position ? hedgeShares(position, pyth.price, strike) : 0;
   const [sharesText, setSharesText] = useState<string>("");
   const shares = sharesText === "" ? suggested : Number(sharesText);
   const quote = useMemo(() => safeQuote(() => {
@@ -230,6 +230,15 @@ function MarketCard({ m, pyth, position, history, historyAt, liqline, usdcBalanc
       {!account.resolved && !ended && !crash.touched && (
         <div className="space-y-3">
           {position && position.side === "short" && <p className="text-sm text-muted">You are short: a crash makes you money, so you do not need this cover.</p>}
+          {position && position.side === "long" && (
+            <p className="text-sm text-muted">
+              {suggested > 0
+                ? <>Suggested size: {suggested.toFixed(2)} shares, what your position would lose from today’s price ({usd(pyth.price)}) down to {usd(strike)}, and no more than the equity it has left. A loss you already have isn’t covered.</>
+                : pyth.price <= strike
+                  ? <>SOL is already at or below {usd(strike)}, so there is no further fall to cover here.</>
+                  : <>Your position has no equity left to lose before {usd(strike)}, so the suggested size is 0.</>}
+            </p>
+          )}
           <div className="flex flex-wrap items-end gap-3">
             <label className="space-y-1">
               <span className="label">YES shares (1 USDC each if SOL touches)</span>

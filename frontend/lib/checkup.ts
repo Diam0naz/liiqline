@@ -7,7 +7,7 @@ import "server-only";
  */
 import { Connection } from "@solana/web3.js";
 import { PmAmmClient, type MarketAccount } from "@pm-amm/sdk";
-import { historicalOdds, valueVerdict, type Verdict } from "@liqline/core";
+import { hedgeShares, historicalOdds, valueVerdict, type Verdict } from "@liqline/core";
 import { fetchJupiterSolPositions, hourlyPrices, type JupiterPosition } from "@liqline/data";
 import { CLUSTERS, PM_AMM, fetchMarkets, listCrashMarkets, marketState, readPythSol, usdcForShares, type Cluster, type CrashMarket } from "@liqline/markets";
 
@@ -149,9 +149,7 @@ function checkOne(p: JupiterPosition, values: MarketValue[], markets: Loaded[], 
   const ranked = values.map((v) => ({ v, paysFirst: v.strike > liq })).sort((a, b) => Number(b.paysFirst) - Number(a.paysFirst) || b.v.endTs - a.v.endTs);
   const pick = ranked[0];
   if (!pick || room <= 0) return { ...base, room, dayOdds: o && { freq: o.freq, low: o.low, high: o.high }, summary, cover: null, coverNote: room <= 0 ? "Too late for cover to help this position." : "No market is open for trading right now. A new one opens every day." };
-  // Cover the further loss from today's price down to the line, no more than the equity left in the position.
-  const equity = Math.max(0, p.collateral + p.size * (p.mark - p.entry));
-  const shares = Math.round(Math.min(equity, Math.max(0, p.size * (p.mark - pick.v.strike))) * 100) / 100;
+  const shares = Math.round(hedgeShares({ side: "long", size: p.size, entry: p.entry, collateral: p.collateral }, p.mark, pick.v.strike) * 100) / 100;
   const account = markets.find((m) => m.crash.market.toBase58() === pick.v.market)!.account!;
   const raw = shares > 0 ? usdcForShares(account, "yes", Math.ceil(shares * 1e6)) : 0;
   const costUsdc = raw === null ? null : Math.round(raw / 1e4) / 100;
