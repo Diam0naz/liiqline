@@ -1,19 +1,21 @@
 /**
- * Watch Pyth's on-chain SOL/USD price and prove a touch as soon as it reaches a market's strike.
+ * Watch Pyth's on-chain price for each open market's feed (SOL/USD, or the market's own) and prove a touch
+ * as soon as it reaches the strike. Markets on other feeds need the whole confidence band at the strike.
  * Once a market is touched (by us or anyone), pull the keeper's liquidity: the pool can only settle
  * after its end time, and until then it would sell YES, now certain to win, at the old price.
  * Runs for WATCH_MINUTES, then exits (the scheduler starts the next run).
  * Drops that happen while no watcher is running cannot be proven later.
  */
 import { PublicKey } from "@solana/web3.js";
-import { listCrashMarkets, readPythSol, type CrashMarket } from "../../packages/markets/src/index";
+import { SOL_USD_FEED, assetOfFeed, listCrashMarkets, readPythFeed, type CrashMarket, type PythPrice } from "../../packages/markets/src/index";
 import { chainNow, log, redact, setup, sleep } from "./env";
 
 async function main(): Promise<void> {
   const { conn, liq } = await setup();
   const stopAt = Date.now() + Number(process.env.WATCH_MINUTES || 50) * 60_000;
   const pollMs = Number(process.env.WATCH_POLL_MS || 5000);
-  let open: CrashMarket[] = [], listedAt = 0, lastPublish = 0;
+  let open: CrashMarket[] = [], listedAt = 0;
+  const lastPublish = new Map<string, number>(), staleLogged = new Map<string, number>();
   /** Touched markets that haven't ended: the keeper's liquidity should come out of these. */
   let toPull: PublicKey[] = [];
   const pull = async () => {
@@ -39,19 +41,35 @@ async function main(): Promise<void> {
         // pullLiquidity is a no-op once nothing is left, so re-listing these each minute is cheap.
         toPull = all.filter((m) => m.touched && now <= m.endTs).map((m) => m.market);
         listedAt = Date.now();
-        log("watching", { markets: open.map((m) => ({ market: m.market.toBase58(), strike: m.strike, endTs: m.endTs })) });
+        log("watching", { markets: open.map((m) => ({ market: m.market.toBase58(), asset: assetOfFeed(m.feed).symbol, strike: m.strike, endTs: m.endTs })) });
       }
       if (toPull.length) await pull();
       if (open.length === 0) { await sleep(30_000); continue; }
 
-      const p = await readPythSol(conn);
-      if (p.publishTime !== lastPublish) {
-        lastPublish = p.publishTime;
+      const feeds = [...new Set(open.map((m) => m.feed))];
+      const prices = new Map<string, PythPrice>();
+      for (const feed of feeds) {
+        try {
+          const p = await readPythFeed(conn, feed);
+          if (p.publishTime !== lastPublish.get(feed)) { lastPublish.set(feed, p.publishTime); prices.set(feed, p); }
+          // A feed whose on-chain account has stopped updating can't prove anything; say so every 10 minutes.
+          if (Date.now() / 1000 - p.publishTime > 600 && Date.now() - (staleLogged.get(feed) ?? 0) > 600_000) {
+            staleLogged.set(feed, Date.now());
+            log("feed-stale", { asset: assetOfFeed(feed).symbol, ageSeconds: Math.round(Date.now() / 1000 - p.publishTime) });
+          }
+        } catch (e) {
+          log("feed-error", { asset: assetOfFeed(feed).symbol, error: redact(e).slice(0, 200) });
+        }
+      }
+      if (prices.size) {
         for (const m of open) {
-          if (p.publishTime < m.startTs || p.publishTime > m.endTs || p.price > m.strike) continue;
+          const p = prices.get(m.feed);
+          if (!p) continue;
+          const high = m.feed === SOL_USD_FEED ? p.price : p.price + p.conf; // what the program compares
+          if (p.publishTime < m.startTs || p.publishTime > m.endTs || high > m.strike) continue;
           try {
-            const signature = await liq.recordTouch(m.market);
-            log("touch", { market: m.market.toBase58(), price: p.price, strike: m.strike, publishTime: p.publishTime, signature });
+            const signature = await liq.recordTouch(m.market, m.feed);
+            log("touch", { market: m.market.toBase58(), asset: assetOfFeed(m.feed).symbol, price: p.price, conf: p.conf, strike: m.strike, publishTime: p.publishTime, signature });
             m.touched = true;
             toPull.push(m.market);
           } catch (e) {

@@ -7,7 +7,7 @@
 import { createTransferInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { Transaction, sendAndConfirmTransaction } from "@solana/web3.js";
 import { priceRange } from "../../packages/data/src/index";
-import { GRACE_SECS, authorityPda, listCrashMarkets } from "../../packages/markets/src/index";
+import { GRACE_SECS, assetOfFeed, authorityPda, listCrashMarkets } from "../../packages/markets/src/index";
 import { chainNow, log, redact, setup } from "./env";
 
 async function main(): Promise<void> {
@@ -25,14 +25,20 @@ async function main(): Promise<void> {
     if (!m.resolved) {
       if (now <= c.endTs + GRACE_SECS) continue;
       if (!c.touched) {
-        const points = (await priceRange({ base, key }, c.startTs, c.endTs)).filter(([ms]) => ms / 1000 >= c.startTs && ms / 1000 <= c.endTs);
+        const coin = assetOfFeed(c.feed).coingecko;
+        if (!coin) {
+          alerts++;
+          log("ALERT", { market: id, reason: "market's feed has no CoinGecko id to cross-check: not settling", feed: c.feed });
+          continue;
+        }
+        const points = (await priceRange({ base, key }, c.startTs, c.endTs, coin)).filter(([ms]) => ms / 1000 >= c.startTs && ms / 1000 <= c.endTs);
         const low = points.length ? Math.min(...points.map(([, p]) => p)) : null;
         if (low !== null && low <= c.strike) {
           alerts++;
           log("ALERT", { market: id, reason: "CoinGecko reached the strike but no Pyth touch was proven: not settling", coingeckoLow: low, strike: c.strike, points: points.length });
           continue;
         }
-        log("crosscheck", { market: id, coingeckoLow: low, strike: c.strike, points: points.length, note: points.length ? "agrees: no touch" : "no CoinGecko points in window" });
+        log("crosscheck", { market: id, coin, coingeckoLow: low, strike: c.strike, points: points.length, note: points.length ? "agrees: no touch" : "no CoinGecko points in window" });
       }
       log("resolved", { market: id, outcome: c.touched ? "YES" : "NO", signature: await liq.resolve(c.market) });
     }

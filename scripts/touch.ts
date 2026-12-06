@@ -87,7 +87,7 @@ async function main(): Promise<void> {
     return market;
   };
   const touch = (p: Program, m: PublicKey, price = PYTH_SOL) =>
-    p.methods.recordTouch!().accountsPartial({ crash: crashOf(m), priceUpdate: price }).rpc();
+    p.methods.recordTouch!().accountsPartial({ crash: crashOf(m), priceUpdate: price, feed: pda(Buffer.from("feed"), m.toBuffer()) }).rpc();
   const resolve = (p: Program, m: PublicKey) =>
     p.methods.resolve!().accountsPartial({ crash: crashOf(m), authority, market: m, pmAmm: PM_AMM }).rpc();
 
