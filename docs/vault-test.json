@@ -1,0 +1,69 @@
+{
+ "at": "2026-12-06T04:38:27.263Z",
+ "cluster": "devnet",
+ "market": "EUHFWrN7dQU4SuVgbnQ8rizfVNUNR8VFtyDpDDu2ZsiG",
+ "owner": "3LuvUUWf3K18hASMupDc5yThsNBY2dJdcqYjeZMtYqxe",
+ "assistant": "J7wLkrsWfEA5w15azAwJvwJ1bsDCAqmhBGHLSU1akZGo",
+ "vault": "G8Dg9TgezrkWSHWyvipTMEaKmrcymThvr4hm15yGoz5T",
+ "finalVault": {
+  "agent": "11111111111111111111111111111111",
+  "spentToday": 700000
+ },
+ "results": [
+  {
+   "check": "1 owner opens and funds the vault",
+   "ok": true,
+   "detail": "rules: 0.5 USDC a buy, 0.8 a day, at most 50% a share, 1 hour; 1.5 USDC deposited (4wLxtQ3e4cXhYWcETECZeS1UdLLdvfzinVGNS54QVKHcJ5umdYtTtLHHZjVBx3v8v5KM9t2uKfXua2g2XDnrv3rp)"
+  },
+  {
+   "check": "2 assistant buys cover into the vault",
+   "ok": true,
+   "detail": "vault paid 0.3 USDC and got 1.492235 YES; the assistant holds nothing (4puku6euvL1qs8CH3Vx84ZZHdkXcZ5vXnJy3ZzfUPvrohm9rftH3VaRZwjDZV4y1BJafKpedi9VyuYwPbw7Q4f3T)"
+  },
+  {
+   "check": "3 over the per-buy limit is refused",
+   "ok": true,
+   "detail": "Program log: AnchorError thrown in programs/liqline/src/lib.rs:228. Error Code: OverPerBuy. Error Number: 6010. Error Message: Over the most the assistant may spend in one buy. | Program A6rdknGB7Xi6DyvtHJXkYttexem7JPturzeW5g82b8Dk failed: custom program error"
+  },
+  {
+   "check": "4a a second buy within today's limit",
+   "ok": true,
+   "detail": "0.4 USDC, 0.7 of 0.8 spent today (2QSHfesUt7jkcfPickmGzKM12GKJ2wLKfEcpWpkfEhDyEAcfzVKANagTBCe4RAhn8MfR2Z9r8uYNLdLVk9JJ5MsQ)"
+  },
+  {
+   "check": "4b over the daily limit is refused",
+   "ok": true,
+   "detail": "Program log: AnchorError thrown in programs/liqline/src/lib.rs:232. Error Code: OverPerDay. Error Number: 6011. Error Message: Over the most the assistant may spend today. | Program A6rdknGB7Xi6DyvtHJXkYttexem7JPturzeW5g82b8Dk failed: custom program error: 0x1"
+  },
+  {
+   "check": "5 a price over the owner's limit is refused",
+   "ok": true,
+   "detail": "Program log: AnchorError thrown in programs/liqline/src/lib.rs:273. Error Code: PriceTooHigh. Error Number: 6012. Error Message: The average price per share is over the owner's limit. | Program A6rdknGB7Xi6DyvtHJXkYttexem7JPturzeW5g82b8Dk failed: custom progra"
+  },
+  {
+   "check": "6 a stranger can't buy with the vault",
+   "ok": true,
+   "detail": "Program log: AnchorError thrown in programs/liqline/src/lib.rs:225. Error Code: NotAgent. Error Number: 6007. Error Message: This key is not the vault's assistant. | Program A6rdknGB7Xi6DyvtHJXkYttexem7JPturzeW5g82b8Dk failed: custom program error: 0x1777"
+  },
+  {
+   "check": "7 the assistant can't withdraw",
+   "ok": true,
+   "detail": "Program log: AnchorError caused by account: vault. Error Code: ConstraintSeeds. Error Number: 2006. Error Message: A seeds constraint was violated. | Program A6rdknGB7Xi6DyvtHJXkYttexem7JPturzeW5g82b8Dk failed: custom program error: 0x7d6"
+  },
+  {
+   "check": "8 the assistant can't redirect the pool's fee to itself",
+   "ok": true,
+   "detail": "Program log: AnchorError thrown in programs/pm_amm/src/instructions/swap.rs:256. Error Code: Unauthorized. Error Number: 6008. Error Message: Unauthorized. | Program GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y failed: custom program error: 0x1778 | Program A6"
+  },
+  {
+   "check": "9 after stop, the assistant can't buy",
+   "ok": true,
+   "detail": "Program log: AnchorError thrown in programs/liqline/src/lib.rs:225. Error Code: NotAgent. Error Number: 6007. Error Message: This key is not the vault's assistant. | Program A6rdknGB7Xi6DyvtHJXkYttexem7JPturzeW5g82b8Dk failed: custom program error: 0x1777"
+  },
+  {
+   "check": "10 owner withdraws everything",
+   "ok": true,
+   "detail": "0.8 USDC and 2.959552 YES back in the owner's wallet (5htwfGr53WxoaotXS2CeM5mATABUzzFCPttYL16Vo6PTiddXDAAQk5kTj4dhoCv8Vpx4upsS7XjfKjNqf263kpUT)"
+  }
+ ]
+}
