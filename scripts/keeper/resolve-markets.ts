@@ -4,7 +4,8 @@
  * proven, do not settle; raise an alert (exit code 2) so a person can look.
  * Settling is permissionless on-chain, so anyone else could still settle: the alert is for us.
  */
-import { getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { createTransferInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { Transaction, sendAndConfirmTransaction } from "@solana/web3.js";
 import { priceRange } from "../../packages/data/src/index";
 import { GRACE_SECS, authorityPda, listCrashMarkets } from "../../packages/markets/src/index";
 import { chainNow, log, redact, setup } from "./env";
@@ -37,7 +38,25 @@ async function main(): Promise<void> {
     }
 
     // Collect our pool money, only from settled markets. Each step is skipped once there is nothing left.
-    if (!(await liq.pm.fetchMarket(c.market))?.resolved) continue;
+    const settled = await liq.pm.fetchMarket(c.market);
+    if (!settled?.resolved) continue;
+
+    // The pool's rounding can leave its vault a few millionths of a USDC short of the winning shares,
+    // and then the last person to claim would fail (pm-AMM error 6015). Top up that dust, at most 1 cent.
+    const winMint = settled.winningSide === 1 ? liq.pm.yesMint(c.market) : liq.pm.noMint(c.market);
+    const vaultAta = liq.pm.marketVault(c.market);
+    const [supply, inVault] = await Promise.all([
+      conn.getTokenSupply(winMint).then((s) => Number(s.value.amount)),
+      conn.getTokenAccountBalance(vaultAta).then((b) => Number(b.value.amount)),
+    ]);
+    const short = supply - inVault;
+    if (short > 0 && short <= 10_000) {
+      const tx = new Transaction().add(createTransferInstruction(getAssociatedTokenAddressSync(liq.usdc, kp.publicKey), vaultAta, kp.publicKey, short));
+      log("vault-topped-up", { market: id, usdc: short / 1e6, signature: await sendAndConfirmTransaction(conn, tx, [kp], { commitment: "confirmed" }) });
+    } else if (short > 10_000) {
+      alerts++;
+      log("ALERT", { market: id, reason: "vault is short of the winning shares by more than 1 cent", shortUsdc: short / 1e6 });
+    }
     const lp = await liq.pm.fetchLpPosition(c.market, kp.publicKey);
     if (lp && !lp.shares.isZero()) {
       try { await liq.pm.send.claimLpResiduals(c.market); } catch (e) {
