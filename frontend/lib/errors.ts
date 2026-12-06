@@ -34,6 +34,13 @@ const OURS: Record<number, string> = {
   6004: "The latest Pyth price is from outside this market's time window.",
   6005: "SOL hasn't reached the strike, so there's no crash to prove yet.",
   6006: "A token account doesn't match this market. Refresh and try again.",
+  6007: "This key isn't the vault's assistant, or the assistant has been switched off.",
+  6008: "The assistant's permission for this vault has expired. Set new rules to turn it back on.",
+  6009: "This market isn't open for cover: it has ended, or the crash is already proven.",
+  6010: "That's more than the assistant may spend in one buy. Change the vault's rules to allow more.",
+  6011: "That's more than the assistant may spend today. The limit resets at midnight UTC.",
+  6012: "The price per share is above the vault's limit, so the assistant didn't buy.",
+  6013: "Those rules aren't valid: set a price limit from 0.01% to 100%, a per-buy limit no larger than the daily one, and an end date in the future.",
 };
 
 function raw(e: unknown): string {
