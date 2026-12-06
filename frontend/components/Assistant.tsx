@@ -10,7 +10,7 @@ import { friendlyError } from "@/lib/errors";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useConnection } from "@solana/wallet-adapter-react";
-import { PublicKey } from "@solana/web3.js";
+import { PublicKey, Transaction, TransactionInstruction } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { usdcForShares } from "@liqline/markets";
 import { Markdown } from "./Markdown";
@@ -19,7 +19,40 @@ import { usePosition } from "@/lib/position";
 import { useSigner } from "@/lib/wallet";
 import type { AgentAction, AgentConfig, AgentUiStep, ChatRequest, ChatResponse, Provider } from "@/lib/agent/types";
 
-type Line = { role: "user" | "agent" | "note"; text: string; actions?: AgentAction[]; model?: string; auto?: boolean };
+type Receipt = { summary: string; signature: string };
+type Line = { role: "user" | "agent" | "note"; text: string; actions?: AgentAction[]; model?: string; auto?: boolean; receipts?: Receipt[] };
+
+/**
+ * Permission for the assistant to buy through this wallet's cover vault, for 24 hours. The wallet signs a memo
+ * inside a transaction that is never sent; the server checks the signature, so a chat can't speak for someone
+ * else's vault. Kept in this tab only.
+ */
+const MEMO = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
+const SESSION_PREFIX = "Liqline: the assistant may buy cover through my vault until ";
+function useVaultSession(owner: PublicKey | null, sign: ((tx: Transaction) => Promise<Transaction>) | null) {
+  const key = owner ? `liqline-vault-session-${owner.toBase58()}` : null;
+  const [session, setSession] = useState<{ tx: string; until: number } | null>(null);
+  useEffect(() => {
+    if (!key) return setSession(null);
+    try {
+      const s = JSON.parse(sessionStorage.getItem(key) ?? "null") as { tx: string; until: number } | null;
+      setSession(s && s.until > Date.now() / 1000 ? s : null);
+    } catch { setSession(null); }
+  }, [key]);
+  const grant = async () => {
+    if (!owner || !sign || !key) return;
+    const until = Math.floor(Date.now() / 1000) + 86_400;
+    const tx = new Transaction().add(new TransactionInstruction({ programId: MEMO, keys: [{ pubkey: owner, isSigner: true, isWritable: false }], data: Buffer.from(SESSION_PREFIX + new Date(until * 1000).toISOString()) }));
+    tx.feePayer = owner;
+    tx.recentBlockhash = PublicKey.default.toBase58(); // never sent, so no real blockhash is needed
+    const signed = await sign(tx);
+    const s = { tx: signed.serialize({ requireAllSignatures: true, verifySignatures: false }).toString("base64"), until };
+    sessionStorage.setItem(key, JSON.stringify(s));
+    setSession(s);
+  };
+  const revoke = () => { if (key) sessionStorage.removeItem(key); setSession(null); };
+  return { session, grant, revoke };
+}
 
 /** Auto-trading for the test wallet: settings and today's spend, kept in this browser. */
 interface AutoSettings { on: boolean; maxPerTrade: number; maxPerDay: number }
@@ -70,6 +103,8 @@ export function Assistant() {
   const auto = useAutoTrade();
   const autoOn = auto.settings.on && signer.kind === "test";
   const limits: Limits = { maxPerTrade: auto.settings.maxPerTrade, leftToday: auto.leftToday, addSpend: auto.addSpend };
+  const vault = useVaultSession(signer.publicKey, signer.liqline ? (tx) => signer.liqline!.provider.wallet.signTransaction(tx) : null);
+  const [vaultError, setVaultError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open || config) return;
@@ -108,6 +143,7 @@ export function Assistant() {
           wallet: signer.publicKey?.toBase58(),
           walletKind: signer.kind ?? undefined,
           autoTrade: autoOn ? { maxPerTrade: auto.settings.maxPerTrade, leftToday: auto.leftToday } : undefined,
+          vaultSession: vault.session?.tx,
           position: position ? { side: position.side, size: position.size, entry: position.entry, collateral: position.collateral, margin: position.margin, source: position.source, venueLiquidationPrice: position.venueLiquidationPrice } : undefined,
         },
       };
@@ -115,7 +151,8 @@ export function Assistant() {
       const data = (await res.json()) as ChatResponse & { error?: string };
       if (!res.ok) return setLines((l) => [...l, { role: "note", text: friendlyError(data.error ?? `Request failed (${res.status})`) }]);
       setHistory((h) => ({ ...h, [provider]: data.history }));
-      setLines((l) => [...l, { role: "agent", text: data.reply, actions: data.actions, model: data.model, auto: autoOn }]);
+      const receipts = data.ui.filter((u): u is Extract<AgentUiStep, { type: "vault_receipt" }> => u.type === "vault_receipt").map(({ summary, signature }) => ({ summary, signature }));
+      setLines((l) => [...l, { role: "agent", text: data.reply, actions: data.actions, model: data.model, auto: autoOn, receipts }]);
       applyUi(data.ui);
     } catch {
       setLines((l) => [...l, { role: "note", text: "Couldn't reach the assistant. Check your connection and try again." }]);
@@ -185,6 +222,20 @@ export function Assistant() {
             </div>
           )}
 
+          {signer.publicKey && (
+            <div className="space-y-1 border-b-2 border-ink/10 px-4 py-2 text-xs">
+              {vault.session ? (
+                <p className="flex flex-wrap items-center gap-2"><span className="font-semibold">The assistant may buy through your cover vault</span> until {new Date(vault.session.until * 1000).toLocaleTimeString()}, inside the vault&apos;s limits. <button className="underline" onClick={vault.revoke}>Stop</button></p>
+              ) : (
+                <p className="flex flex-wrap items-center gap-2">
+                  <button className="btn-ghost px-2 py-1 text-xs" onClick={() => { setVaultError(null); vault.grant().catch((e) => setVaultError(friendlyError(e))); }}>Let the assistant use my vault</button>
+                  <span className="text-faint">Sign once (nothing is sent) so it can buy cover from your vault for 24 hours. <a href="/app#vault">Your vault</a></span>
+                </p>
+              )}
+              {vaultError && <p className="text-amber-dark">{vaultError}</p>}
+            </div>
+          )}
+
           <div className="min-h-[14rem] flex-1 space-y-3 overflow-y-auto bg-cream p-4 text-sm" aria-live="polite">
             {config && !ready && <p className="text-amber-dark">The assistant isn't set up on this server yet (it needs a Gemini or Claude API key).</p>}
             {lines.length === 0 && ready && (
@@ -223,6 +274,13 @@ function Message({ line, limits }: { line: Line; limits: Limits }) {
         {!mine && <p className="label mb-1 text-mint-dark">Assistant{line.model ? ` · ${line.model}` : ""}</p>}
         <div className="leading-relaxed [overflow-wrap:anywhere]">{mine ? line.text : <Markdown text={line.text} />}</div>
         {line.actions?.map((a) => <ActionCard key={a.id} action={a} auto={!!line.auto} limits={limits} />)}
+        {line.receipts?.map((r) => (
+          <div key={r.signature} className="mt-2 rounded-lg border-2 border-ink bg-mint/30 p-3 text-xs">
+            <p className="label mb-1">Bought by the assistant from your vault</p>
+            <p>{r.summary}</p>
+            <p className="mt-1">Confirmed · <a href={explorer("tx", r.signature)} target="_blank" rel="noreferrer">view</a></p>
+          </div>
+        ))}
       </div>
     </div>
   );

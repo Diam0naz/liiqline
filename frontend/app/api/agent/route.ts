@@ -64,6 +64,7 @@ export async function POST(req: Request) {
   if (context.wallet) {
     try { new PublicKey(context.wallet); } catch { return fail(400, "Bad wallet address."); }
   }
+  if (context.vaultSession !== undefined && (typeof context.vaultSession !== "string" || context.vaultSession.length > 1000 || !context.wallet)) return fail(400, "Bad vault permission.");
   if (!providerAvailable(provider)) return fail(503, `The ${provider === "claude" ? "Claude" : "Gemini"} model isn't set up on this server.`);
 
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";

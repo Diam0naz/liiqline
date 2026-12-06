@@ -7,6 +7,7 @@ import { hedgeShares, liquidationDistance, liquidationPrice, shock, touchFrequen
 import { fetchJupiterSolPositions } from "@liqline/data";
 import { CLUSTERS, GRACE_SECS, PM_AMM, fetchMarkets, listCrashMarkets, marketState, readPythSol, usdcForShares, type Cluster, type CrashMarket } from "@liqline/markets";
 import { HISTORY_SOURCE, HOURLY_NOTE, checkup, marketValue, solHistory } from "@/lib/checkup";
+import { readVault, vaultBuy, verifySession } from "@/lib/vault";
 import type { ActionKind, AgentAction, AgentUiStep, ChatContext, Page, PositionShape, Section } from "./types";
 
 /**
@@ -27,6 +28,8 @@ export interface ToolContext {
   ui: AgentUiStep[];
   /** Loaded once per turn, on first use. */
   cache: { markets?: Loaded[] };
+  /** Vault buys made in this turn: at most one per message. */
+  vaultBuys?: number;
 }
 
 interface Loaded { crash: CrashMarket; account: MarketAccount | null; name: string }
@@ -56,10 +59,16 @@ export const TOOLS: ToolDef[] = [
   { name: "load_jupiter_positions", description: "Open SOL perp positions on Jupiter Perps (mainnet, read-only) for a wallet address.", parameters: obj({ wallet: str("Solana wallet address") }, ["wallet"]) },
   { name: "get_touch_history", description: "How often SOL fell 5% and 10% within 24 hours over the last year, from hourly CoinGecko prices. Hourly data misses quick drops, so the real rate is likely higher.", parameters: obj({}, []) },
   { name: "quote_cover", description: "Exact cost in USDC to buy a number of YES shares in a market now, fees and price impact included.", parameters: obj({ market: str("Market address"), shares: num("YES shares, each pays 1 USDC on a touch") }, ["market", "shares"]) },
+  { name: "get_vault", description: "The person's cover vault: whether it exists, the USDC in it, the rules (most per buy, per day, highest price a share, end date), what's left today, whether the assistant may buy with it now, and whether the person has signed the chat permission.", parameters: obj({}, []) },
+  {
+    name: "buy_cover_from_vault",
+    description: "Buy YES in an open market with the person's cover vault, right now, signed by the assistant's own key. The chain enforces the vault's limits and the shares stay in the vault. Only when the person asked for this buy or clearly agreed to it. Refused if the value check calls the cover expensive, unless even_if_expensive is true because the person said to buy anyway.",
+    parameters: obj({ market: str("Market address"), usdc: num("USDC to spend"), even_if_expensive: { type: "boolean", description: "True only if the person said to buy even though the value check calls it expensive." } }, ["market", "usdc", "even_if_expensive"]),
+  },
   {
     name: "navigate",
     description: "Move the person to a page, and optionally a section of the app page. Pages: / (home), /app (position, risk, cover), /monitor (live health dashboard), /analytics (usage over time), /proof (every market and transaction), /privacy.",
-    parameters: obj({ page: { type: "string", enum: ["/", "/app", "/monitor", "/analytics", "/proof", "/privacy"] }, section: { type: "string", enum: ["position", "risk", "cover", "none"] } }, ["page", "section"]),
+    parameters: obj({ page: { type: "string", enum: ["/", "/app", "/monitor", "/analytics", "/proof", "/privacy"] }, section: { type: "string", enum: ["position", "risk", "cover", "vault", "none"] } }, ["page", "section"]),
   },
   { name: "fill_position", description: "Fill the app's position form with a position the person described, so the risk card shows it. Only when they ask or agree.", parameters: obj(positionProps, ["side", "size", "entry", "collateral", "margin"]) },
   { name: "propose_buy_cover", description: "Propose buying YES shares in an open market. Shows a button; nothing happens until the person presses it and signs.", parameters: obj({ market: str("Market address"), shares: num("YES shares to buy") }, ["market", "shares"]) },
@@ -244,6 +253,47 @@ export async function runTool(name: string, args: Record<string, unknown>, ctx: 
         ctx.ui.push({ type: "navigate", page, section });
         return { done: `Moved to ${page}${section ? `#${section}` : ""}.` };
       }
+      case "get_vault": {
+        const owner = wallet(ctx);
+        const v = await readVault(owner);
+        const session = verifySession(owner.toBase58(), ctx.context.vaultSession);
+        if (!v.exists) return { exists: false, note: "No cover vault yet. The person can open one on the app page (section vault): they set the limits and deposit USDC in one signature." };
+        const r = v.rules!;
+        return {
+          exists: true, vault: v.vault, usdc_in_vault: r2(v.usdc / 1e6),
+          rules: { most_per_buy_usdc: r2(r.maxPerBuy / 1e6), most_per_day_usdc: r2(r.maxPerDay / 1e6), highest_price_a_share: pctText(r.maxPriceBps / 10_000), ends: new Date(r.expiresTs * 1000).toISOString() },
+          left_today_usdc: r2(v.leftToday / 1e6),
+          assistant_may_buy: v.assistantAllowed,
+          chat_permission_signed: session !== null,
+          note: !v.assistantAllowed ? "The assistant is switched off for this vault, or its permission ended. The person can turn it on in the vault section."
+            : session === null ? "The person must press \u201cLet the assistant use my vault\u201d in the chat panel and sign, so we know the request comes from the vault's owner."
+            : "The assistant may buy cover with this vault, inside these rules.",
+        };
+      }
+      case "buy_cover_from_vault": {
+        const owner = wallet(ctx);
+        if ((ctx.vaultBuys ?? 0) >= 1) throw new Error("One vault buy per message. Ask the person before buying again.");
+        if (verifySession(owner.toBase58(), ctx.context.vaultSession) === null) throw new Error("The person hasn't signed the chat permission for their vault. Ask them to press \u201cLet the assistant use my vault\u201d in the chat panel.");
+        const m = await findMarket(ctx, String(args.market));
+        if (m.account!.resolved || m.crash.touched || now() >= m.crash.endTs) throw new Error("This market isn't open for cover: it ended or the crash is already proven.");
+        const usdc = Number(args.usdc);
+        if (!(usdc > 0)) throw new Error("usdc must be above zero");
+        const v = await readVault(owner);
+        if (!v.exists || !v.assistantAllowed) throw new Error("The vault doesn't let the assistant buy right now. The person can turn it on in the vault section of the app page.");
+        if (usdc * 1e6 > v.rules!.maxPerBuy) throw new Error(`That's over the vault's limit of ${r2(v.rules!.maxPerBuy / 1e6)} USDC a buy.`);
+        if (usdc * 1e6 > v.leftToday) throw new Error(`Only ${r2(v.leftToday / 1e6)} USDC is left in today's limit.`);
+        if (usdc * 1e6 > v.usdc) throw new Error(`The vault holds only ${r2(v.usdc / 1e6)} USDC.`);
+        const [price, prices] = await Promise.all([readPythSol(connection()).then((p) => p.price), solHistory().catch(() => null)]);
+        const value = prices ? marketValue(m, price, prices) : null;
+        if (value?.verdict === "expensive" && args.even_if_expensive !== true) {
+          return { not_bought: true, reason: value.words, note: "Not bought: the value check calls this cover expensive. Tell the person the numbers; buy only if they say to go ahead anyway." };
+        }
+        ctx.vaultBuys = (ctx.vaultBuys ?? 0) + 1;
+        const { signature, shares } = await vaultBuy(owner, m.crash.market, Math.round(usdc * 1e6));
+        const summary = `Bought ${r2(shares / 1e6)} YES in \u201c${m.name}\u201d for ${r2(usdc)} USDC from your vault. Pays ${r2(shares / 1e6)} USDC if SOL touches $${r2(m.crash.strike)}.`;
+        ctx.ui.push({ type: "vault_receipt", summary, signature });
+        return { bought: true, shares: r2(shares / 1e6), usdc_spent: r2(usdc), signature, value_check: value?.words ?? "unavailable", note: "Done on-chain. The shares are in the person's vault; a receipt shows under your message." };
+      }
       case "fill_position": {
         const p = asPosition(args);
         const position: PositionShape = { side: p.side, size: p.size, entry: p.entry, collateral: p.collateral, margin: p.margin };
@@ -333,6 +383,7 @@ How you work:
 - Value check: before you suggest, quote or buy cover, read list_markets' value_check for that market. Say plainly whether the YES price looks cheap, fair or expensive next to history, with both numbers. History is one opinion, not a promise: hourly prices miss quick drops, and today may not look like last year.
 - Name your sources when you give numbers: Pyth for the live SOL price, CoinGecko for history ("Data by CoinGecko API"), Jupiter Perps for positions, the market account for YES prices.
 - If someone gives a wallet address and asks about its risk, use checkup_wallet. It needs no connection.
+- Cover vault: a person can open a vault (app page, section vault) with USDC and limits. With it, you can buy cover for any wallet, not just test wallets: buy_cover_from_vault spends from their vault with your own key, the shares stay in their vault, and our program enforces their limits on-chain. You can never withdraw from a vault. Read get_vault first. Buy only what they asked for or clearly agreed to, one buy per message, and say "I'm buying ...". If the value check calls it expensive, don't buy: give the numbers and buy only if they say to go ahead anyway. If you don't buy, say exactly why.
 - You may suggest a cover size from analyze_position and explain the trade-off: cover costs money and pays nothing if SOL doesn't touch the line; a small pool makes big orders expensive. Give the numbers and let them decide. Don't pressure, and don't promise outcomes.
 ${context.autoTrade && context.walletKind === "test"
   ? `- The person let you trade for their test wallet. propose_* actions now run by themselves as soon as you call them, within their limits: at most ${context.autoTrade.maxPerTrade} USDC per buy, ${context.autoTrade.leftToday} USDC left today. A buy over the limit doesn't run: it shows a button instead. Only act on what they asked for or clearly agreed to in this chat, one action per request unless they asked for more. Say “I'm buying …” or “I'm settling …”: the result shows under your message. Before a buy, quote it (quote_cover) and say the cost. If the value check says the cover looks expensive, don't buy: explain why with the numbers and let them tell you to go ahead. If you decide not to act, say exactly why.`

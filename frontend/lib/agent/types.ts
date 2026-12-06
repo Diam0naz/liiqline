@@ -19,10 +19,12 @@ export interface AgentAction {
 /** Page moves and form fills the browser does by itself: they spend nothing. */
 export type AgentUiStep =
   | { type: "navigate"; page: Page; section?: Section }
-  | { type: "set_position"; position: PositionShape };
+  | { type: "set_position"; position: PositionShape }
+  /** A buy the assistant already made through the person's cover vault (the server signed it with the assistant's key). */
+  | { type: "vault_receipt"; summary: string; signature: string };
 
 export type Page = "/" | "/app" | "/monitor" | "/analytics" | "/proof" | "/privacy";
-export type Section = "position" | "risk" | "cover";
+export type Section = "position" | "risk" | "cover" | "vault";
 
 export interface PositionShape { side: Side; size: number; entry: number; collateral: number; margin: number }
 
@@ -34,6 +36,8 @@ export interface ChatContext {
   walletKind?: "wallet" | "test";
   /** Set only when the person let the assistant trade for their test wallet: its spending limits, in USDC. */
   autoTrade?: { maxPerTrade: number; leftToday: number };
+  /** A signed, unsent memo transaction proving the wallet lets the assistant buy through its cover vault (24 hours). */
+  vaultSession?: string;
   /** The position entered on the app page, if any. */
   position?: PositionShape & { source: string; venueLiquidationPrice?: number };
 }
