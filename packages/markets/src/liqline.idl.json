@@ -555,6 +555,10 @@
       "accounts": [
         {
           "name": "vault",
+          "docs": [
+            "Writable because pm-AMM's claim takes its signer as writable."
+          ],
+          "writable": true,
           "pda": {
             "seeds": [
               {

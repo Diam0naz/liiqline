@@ -509,7 +509,8 @@ pub struct VaultWithdraw<'info> {
 
 #[derive(Accounts)]
 pub struct VaultClaim<'info> {
-    #[account(seeds = [b"vault", vault.owner.as_ref()], bump = vault.bump)]
+    /// Writable because pm-AMM's claim takes its signer as writable.
+    #[account(mut, seeds = [b"vault", vault.owner.as_ref()], bump = vault.bump)]
     pub vault: Account<'info, CoverVault>,
     /// CHECK: checked by pm-AMM.
     pub market: UncheckedAccount<'info>,
