@@ -64,10 +64,20 @@ export async function hourlyPrices(cfg: CoinGeckoConfig, days: number, nowMs: nu
     const lo = to - from <= DAY ? to - 2 * DAY : from; // spans of a day or less may not be hourly
     const body = (await get(cfg, `/coins/${coin}/market_chart/range?vs_currency=usd&from=${Math.floor(lo / 1000)}&to=${Math.floor(to / 1000)}`, revalidate)) as { prices: Point[] };
     const p = body.prices;
+    // An asset listed less than a year ago has no prices in its first chunks: start from its listing.
+    if (p.length === 0 && points.length === 0) continue;
     if (p.length < 2 || (p[p.length - 1]![0] - p[0]![0]) / (p.length - 1) > 1.5 * HOUR) throw new Error("CoinGecko did not return hourly data");
     points.push(...p);
   }
   return hourlyGrid(points);
+}
+
+export interface CoinHit { id: string; symbol: string; name: string; market_cap_rank: number | null }
+
+/** CoinGecko's search, coins only. Used to list tokenized stocks (query "xstock"). */
+export async function searchCoins(cfg: CoinGeckoConfig, query: string, revalidate?: number): Promise<CoinHit[]> {
+  const body = (await get(cfg, `/search?query=${encodeURIComponent(query)}`, revalidate)) as { coins?: CoinHit[] };
+  return (body.coins ?? []).map(({ id, symbol, name, market_cap_rank }) => ({ id, symbol, name, market_cap_rank }));
 }
 
 /** Prices between two unix times, as CoinGecko returns them (granularity depends on the span). */
