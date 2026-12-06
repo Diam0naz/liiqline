@@ -37,6 +37,7 @@ jobs:
       COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
       COINGECKO_API_BASE: ${{ vars.COINGECKO_API_BASE }}
       MARKET_STRIKES: ${{ vars.MARKET_STRIKES || '5' }}
+      MARKET_ASSETS: ${{ vars.MARKET_ASSETS || 'SOL' }}
       MARKET_SEED_USDC: ${{ vars.MARKET_SEED_USDC || '10' }}
       CREATE_HOUR_UTC: ${{ vars.CREATE_HOUR_UTC || '14' }}
       LOOKBACK_DAYS: ${{ vars.LOOKBACK_DAYS || '365' }}
