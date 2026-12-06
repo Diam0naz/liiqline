@@ -1,13 +1,19 @@
 name: keeper
 
-# Create today's market (only acts once a day), settle ended markets, then watch Pyth
-# for about 50 minutes. Scheduled every 15 minutes because GitHub delays or skips
-# scheduled runs: with the concurrency group below, at most one run goes at a time
-# and one more waits, so the next watcher starts as soon as the last one ends.
-# A short gap remains while a new run installs (about a minute).
+# One long run, back to back: GitHub only started scheduled runs about every 10 hours,
+# so we no longer wait for the schedule.
+#  - The watcher checks Pyth every 5 seconds for the whole run (about 5½ hours) and is
+#    restarted at once if it stops.
+#  - Every 10 minutes the run also creates today's market (once a day) and settles
+#    ended markets.
+#  - At the end the run starts the next one itself (workflow_dispatch). The gap is
+#    the time a new run takes to install, about a minute.
+#  - The hourly schedule only restarts the chain if it ever breaks. The concurrency
+#    group keeps one run at a time, with at most one waiting.
+# The repository is public, so these minutes are free.
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "17 * * * *"
   workflow_dispatch:
 
 concurrency:
@@ -16,13 +22,14 @@ concurrency:
 
 permissions:
   contents: read
+  actions: write # to start the next run
 
 jobs:
   keeper:
     # Off until the repo variable KEEPER_ENABLED is set to "true" (after the secrets are added).
     if: vars.KEEPER_ENABLED == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 58
+    timeout-minutes: 350 # GitHub's limit for one job is 360
     env:
       NEXT_PUBLIC_CLUSTER: ${{ vars.CLUSTER || 'devnet' }}
       KEEPER_RPC_URL: ${{ secrets.KEEPER_RPC_URL }}
@@ -33,7 +40,7 @@ jobs:
       MARKET_SEED_USDC: ${{ vars.MARKET_SEED_USDC || '10' }}
       CREATE_HOUR_UTC: ${{ vars.CREATE_HOUR_UTC || '14' }}
       LOOKBACK_DAYS: ${{ vars.LOOKBACK_DAYS || '365' }}
-      WATCH_MINUTES: "50"
+      RUN_MINUTES: "330"
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -42,11 +49,11 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Create today's market
-        run: node --import tsx scripts/keeper/create-markets.ts
-      - name: Settle ended markets
-        # Exit code 2 = a CoinGecko/Pyth disagreement: the run fails so GitHub emails you.
-        run: node --import tsx scripts/keeper/resolve-markets.ts
-      - name: Watch for touches
-        if: always()
-        run: node --import tsx scripts/keeper/watch-touches.ts
+      - name: Watch, create and settle
+        # Exit code 2 from settling = a CoinGecko/Pyth disagreement: the run fails at the end so GitHub emails you.
+        run: bash scripts/keeper/run-loop.sh
+      - name: Start the next run
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run keeper.yml --ref "${{ github.ref_name }}"
