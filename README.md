@@ -75,7 +75,7 @@ packages/markets     Program and pm-AMM helpers, Pyth reader
 scripts/             Devnet tests (gate, ownership, touch) and the keeper bot
 frontend/            Next.js web app (pages, API routes, assistant)
 docs/                Privacy page source
-.github/workflows    Keeper, every 15 minutes (off until KEEPER_ENABLED is set)
+.github/workflows    Keeper: back-to-back 5½-hour runs (off until KEEPER_ENABLED is set)
 ```
 
 ## Run it locally
@@ -115,7 +115,7 @@ pnpm gate                                                  # create → trade �
 ## Limits we know about
 
 - **Trading stops only while the keeper runs.** The pool program allows settling only after a market's end time, so we can't settle the moment a crash is proven. Instead the keeper pulls its liquidity. If the keeper is down when a crash is proven, the pool keeps selling YES at the old price until the keeper's next run.
-- **The watcher has short gaps.** The GitHub workflow is scheduled every 15 minutes, runs one at a time, and checks Pyth every 5 seconds for about 50 minutes. When one run ends, the next waiting run starts, but it needs about a minute to install. In practice GitHub throttles scheduled runs hard: on 5 and 6 Dec the watcher started only about every 10 hours, so most of each day was unwatched. A quick drop during a gap can go unproven, and the market would then settle NO. Anyone can prove a touch, but someone has to be watching.
+- **The watcher has a short gap every 5½ hours.** GitHub throttles scheduled runs hard: on 5 and 6 Dec a run scheduled every 15 minutes started only about every 10 hours. So the keeper no longer relies on the schedule. Each run watches Pyth every 5 seconds for about 5½ hours (restarting the watcher if it stops), creates and settles markets every 10 minutes, then starts the next run itself. The gap is the minute a new run takes to install. An hourly schedule restarts the chain if it ever breaks. A quick drop during a gap can go unproven, and the market would then settle NO. Anyone can prove a touch, but someone has to be watching.
 - **Pools are small on devnet.** Each market starts with 10 test USDC, so large orders move the price a lot: a big buy can push it close to 100%, and cashing out right away then returns much less than was paid. The app warns you before you buy.
 - **Jupiter positions come from mainnet**, while our markets run on devnet for now.
 - **History is one opinion.** The value check compares with the last year of hourly prices. Hourly prices miss drops that recover within the hour, and the next day need not look like last year.
@@ -126,7 +126,7 @@ pnpm gate                                                  # create → trade �
 ## Next
 
 - Mainnet launch, with a new admin key, a dedicated keeper wallet and real USDC pools
-- A watcher that runs all the time, with no gaps between runs
+- A watcher on its own always-on host, with no gaps at all
 - More strikes (10%) and deeper pools
 
 ## Privacy
