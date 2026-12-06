@@ -58,13 +58,28 @@ export async function POST(req: Request) {
   const today = recent(all, now);
   if (today.length >= PER_DAY) return fail("Daily limit for test wallets reached. Try again tomorrow", 429);
 
-  const conn = new Connection(RPC_URL, "confirmed");
-  if (!genesisChecked) {
-    if ((await conn.getGenesisHash()) !== CLUSTERS.devnet.genesis) return fail("Server RPC is not devnet", 500);
-    genesisChecked = true;
+  // Retry dropped RPC requests a few times: one network blip shouldn't fail a test wallet.
+  const conn = new Connection(RPC_URL, {
+    commitment: "confirmed",
+    fetch: async (url, init) => {
+      for (let i = 0; ; i++) {
+        try { return await fetch(url, init); } catch (e) {
+          if (i >= 3) throw e;
+          await new Promise((r) => setTimeout(r, 500 * (i + 1)));
+        }
+      }
+    },
+  });
+  let info: Awaited<ReturnType<Connection["getAccountInfo"]>>, left: number;
+  try {
+    if (!genesisChecked) {
+      if ((await conn.getGenesisHash()) !== CLUSTERS.devnet.genesis) return fail("Server RPC is not devnet", 500);
+      genesisChecked = true;
+    }
+    [info, left] = await Promise.all([conn.getAccountInfo(wallet), conn.getBalance(kp.publicKey)]);
+  } catch {
+    return fail("Couldn't reach the Solana network. Try again in a moment", 502);
   }
-
-  const [info, left] = await Promise.all([conn.getAccountInfo(wallet), conn.getBalance(kp.publicKey)]);
   // Only plain wallets: no programs, no accounts owned by a program.
   if (info && (info.executable || !info.owner.equals(SystemProgram.programId) || info.data.length > 0)) return fail("That address is not a plain wallet", 400);
   const has = info?.lamports ?? 0;
@@ -79,6 +94,9 @@ export async function POST(req: Request) {
     const signature = await sendAndConfirmTransaction(conn, tx, [kp], { commitment: "confirmed" });
     return Response.json({ signature, sol: GIFT / LAMPORTS_PER_SOL });
   } catch (e) {
-    return fail(`Sending SOL failed: ${e instanceof Error ? e.message.slice(0, 200) : "unknown"}`, 502);
+    // The send failed, so don't count it against the limits.
+    byIp.set(ip, mine);
+    all.splice(all.lastIndexOf(now), 1);
+    return fail(`Sending SOL failed: ${e instanceof Error ? e.message.split("api-key=")[0]!.slice(0, 200) : "unknown"}`, 502);
   }
 }

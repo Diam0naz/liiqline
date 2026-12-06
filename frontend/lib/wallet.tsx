@@ -71,7 +71,7 @@ function BurnerProvider({ children }: { children: ReactNode }) {
     const post = async (url: string, body: object, name: string) => {
       try {
         const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-        const out = (await res.json()) as { signature?: string; error?: string };
+        const out = (await res.json().catch(() => ({ error: `the server answered ${res.status}` }))) as { signature?: string; error?: string };
         if (!res.ok) throw new Error(out.error ?? `${res.status}`);
         if (out.signature) await connection.confirmTransaction(out.signature, "confirmed");
         return null;

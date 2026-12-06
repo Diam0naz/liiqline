@@ -4,11 +4,13 @@ import { median, touchFrequency } from "@liqline/core";
 import { fetchSolPerps, hourlyPrices } from "@liqline/data";
 
 export const dynamic = "force-dynamic";
+// Public data: let Vercel's CDN serve it for an hour, and a stale copy while it refreshes, so no visitor waits for CoinGecko.
+const CDN = { "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400" };
 const TTL = 3_600_000;
 let cache: { at: number; body: unknown } | null = null;
 
 export async function GET() {
-  if (cache && Date.now() - cache.at < TTL) return NextResponse.json(cache.body);
+  if (cache && Date.now() - cache.at < TTL) return NextResponse.json(cache.body, { headers: CDN });
   const base = process.env.COINGECKO_API_BASE, key = process.env.COINGECKO_API_KEY;
   if (!base || !key) return NextResponse.json({ error: "CoinGecko is not configured on the server" }, { status: 503 });
   try {
@@ -34,7 +36,7 @@ export async function GET() {
       },
     };
     cache = { at: now, body };
-    return NextResponse.json(body);
+    return NextResponse.json(body, { headers: CDN });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "CoinGecko request failed" }, { status: 502 });
   }

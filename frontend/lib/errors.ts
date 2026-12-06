@@ -70,8 +70,9 @@ export function friendlyError(e: unknown): string {
   if (/insufficient lamports|insufficient funds for (fee|rent)|Attempt to debit an account but found no record|0x1\b/i.test(text)) return "Not enough SOL to pay the network fee. Get a little test SOL and try again.";
   if (/insufficient funds/i.test(text)) return "Your wallet doesn't have enough for this.";
   if (/exceeded CUs meter|ComputeBudgetExceeded|compute units/i.test(text)) return "The transaction ran out of compute. Try a smaller amount.";
-  if (/Blockhash not found|block height exceeded|TransactionExpired|expired/i.test(text)) return "The network took too long and the transaction expired. Nothing was charged. Try again.";
-  if (/was not confirmed in|timed? ?out|ETIMEDOUT/i.test(text)) return "The network is slow. Your transaction may still go through: check your balance before trying again.";
+  // Not confirmed in time: it may still land, so never say "nothing was charged" here.
+  if (/was not confirmed in|TransactionExpiredTimeout|timed? ?out|ETIMEDOUT/i.test(text)) return "The network is slow, so we couldn't confirm this in time. It may still go through: refresh in a minute and check before trying again.";
+  if (/Blockhash not found|block height exceeded|TransactionExpiredBlockheight/i.test(text)) return "The network took too long and the transaction expired. Nothing was charged. Try again.";
   if (/429|Too many requests|rate limit/i.test(text)) return "Too many requests right now. Wait a few seconds and try again.";
   if (/Failed to fetch|fetch failed|NetworkError|ECONNRESET|ENOTFOUND|Load failed/i.test(text)) return "Couldn't reach the network. Check your connection and try again.";
   if (/no RPC configured/i.test(text)) return "The server isn't set up to read the chain yet (no RPC URL).";
@@ -84,5 +85,6 @@ export function friendlyError(e: unknown): string {
   if (msg && msg.length <= 160 && !/0x[0-9a-f]{3,}|\bat\b.*:\d+:\d+|is not a function|undefined|null/i.test(msg)) {
     return msg.charAt(0).toUpperCase() + msg.slice(1) + (/[.!?]$/.test(msg) ? "" : ".");
   }
-  return "Something went wrong. Refresh the page and try again. If it keeps happening, tell us what you were doing.";
+  const detail = (e instanceof Error ? `${e.name}: ${e.message}` : String(e)).split("api-key=")[0]!.replace(/\s+/g, " ").slice(0, 120);
+  return `Something went wrong. Refresh the page and try again. If it keeps happening, tell us what you were doing. (Details: ${detail})`;
 }
