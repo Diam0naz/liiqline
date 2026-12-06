@@ -136,9 +136,177 @@
       ]
     },
     {
+      "name": "create_feed_market",
+      "docs": [
+        "Create a market on another Pyth feed (a tokenized stock, say). The feed is fixed for the market's life:",
+        "its record can only be made here, in the same instruction that creates the market."
+      ],
+      "discriminator": [
+        82,
+        148,
+        93,
+        242,
+        247,
+        83,
+        246,
+        78
+      ],
+      "accounts": [
+        {
+          "name": "payer",
+          "writable": true,
+          "signer": true,
+          "address": "5WJJj25oZ6H2Xjf5c3JDDyVSnLuAMWhEmoF9JUuDdLW8"
+        },
+        {
+          "name": "crash",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  99,
+                  114,
+                  97,
+                  115,
+                  104
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              }
+            ]
+          }
+        },
+        {
+          "name": "authority",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  97,
+                  117,
+                  116,
+                  104,
+                  111,
+                  114,
+                  105,
+                  116,
+                  121
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "market",
+          "writable": true
+        },
+        {
+          "name": "collateral_mint"
+        },
+        {
+          "name": "yes_mint",
+          "writable": true
+        },
+        {
+          "name": "no_mint",
+          "writable": true
+        },
+        {
+          "name": "vault",
+          "writable": true
+        },
+        {
+          "name": "yes_metadata",
+          "writable": true
+        },
+        {
+          "name": "no_metadata",
+          "writable": true
+        },
+        {
+          "name": "token_metadata_program",
+          "address": "metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s"
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "pm_amm",
+          "address": "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y"
+        },
+        {
+          "name": "feed",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  101,
+                  101,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "market"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        },
+        {
+          "name": "rent",
+          "address": "SysvarRent111111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "market_id",
+          "type": "u64"
+        },
+        {
+          "name": "end_ts",
+          "type": "i64"
+        },
+        {
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "name": "initial_price_bps",
+          "type": "u16"
+        },
+        {
+          "name": "strike_e8",
+          "type": "u64"
+        },
+        {
+          "name": "feed_id",
+          "type": {
+            "array": [
+              "u8",
+              32
+            ]
+          }
+        }
+      ]
+    },
+    {
       "name": "create_market",
       "docs": [
-        "Create a pm-AMM market whose resolution authority is this program's PDA."
+        "Create a SOL/USD pm-AMM market whose resolution authority is this program's PDA."
       ],
       "discriminator": [
         103,
@@ -334,7 +502,9 @@
     {
       "name": "record_touch",
       "docs": [
-        "Anyone may prove a touch with a fully verified Pyth price published inside the window."
+        "Anyone may prove a touch with a fully verified Pyth price from the market's own feed, published inside",
+        "the window. A market with no feed record is a SOL/USD market. On any other feed the whole confidence",
+        "band must be at or below the strike, so one thin print in a quiet market can't settle it."
       ],
       "discriminator": [
         121,
@@ -356,6 +526,30 @@
           "docs": [
             "Anchor checks this is owned by the Pyth receiver program."
           ]
+        },
+        {
+          "name": "feed",
+          "docs": [
+            "with the market, so it is genuine if the program owns it; if it is empty the market is SOL/USD."
+          ],
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  102,
+                  101,
+                  101,
+                  100
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "crash.market",
+                "account": "CrashMarket"
+              }
+            ]
+          }
         }
       ],
       "args": []
@@ -768,6 +962,19 @@
         111,
         202
       ]
+    },
+    {
+      "name": "MarketFeed",
+      "discriminator": [
+        211,
+        226,
+        207,
+        240,
+        105,
+        205,
+        231,
+        229
+      ]
     }
   ],
   "errors": [
@@ -789,7 +996,7 @@
     {
       "code": 6003,
       "name": "BadPrice",
-      "msg": "Price is not a fully verified SOL/USD price"
+      "msg": "Price is not a fully verified price from this market's Pyth feed"
     },
     {
       "code": 6004,
@@ -840,6 +1047,11 @@
       "code": 6013,
       "name": "BadRules",
       "msg": "Rules must have a price limit of 1 to 10,000 bps, a per-buy limit no larger than the daily one, and an end date in the future"
+    },
+    {
+      "code": 6014,
+      "name": "BadFeed",
+      "msg": "A feed market needs a Pyth feed other than SOL/USD"
     }
   ],
   "types": [
@@ -906,7 +1118,7 @@
           {
             "name": "strike_e8",
             "docs": [
-              "SOL/USD strike, 8 decimals."
+              "Strike in USD, 8 decimals: SOL/USD, or the market's own feed when it has a MarketFeed."
             ],
             "type": "u64"
           },
@@ -921,6 +1133,30 @@
           {
             "name": "touched",
             "type": "bool"
+          }
+        ]
+      }
+    },
+    {
+      "name": "MarketFeed",
+      "docs": [
+        "The Pyth feed a non-SOL market settles from. Made only by create_feed_market, with the market."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "market",
+            "type": "pubkey"
+          },
+          {
+            "name": "feed_id",
+            "type": {
+              "array": [
+                "u8",
+                32
+              ]
+            }
           }
         ]
       }

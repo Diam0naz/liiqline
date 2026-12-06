@@ -33,7 +33,7 @@ const RENT_FLOAT: u64 = 60_000_000;
 pub mod liqline {
     use super::*;
 
-    /// Create a pm-AMM market whose resolution authority is this program's PDA.
+    /// Create a SOL/USD pm-AMM market whose resolution authority is this program's PDA.
     pub fn create_market(
         ctx: Context<CreateMarket>,
         market_id: u64,
@@ -44,88 +44,98 @@ pub mod liqline {
     ) -> Result<()> {
         require!(strike_e8 > 0, LiqlineError::InvalidStrike);
         let a = &ctx.accounts;
-        let seeds: &[&[u8]] = &[b"authority", &[ctx.bumps.authority]];
-
-        invoke(
-            &system_transfer(a.payer.key(), a.authority.key(), RENT_FLOAT),
-            &[a.payer.to_account_info(), a.authority.to_account_info()],
+        launch(
+            Launch {
+                payer: a.payer.to_account_info(),
+                authority: a.authority.to_account_info(),
+                market: a.market.to_account_info(),
+                collateral_mint: a.collateral_mint.to_account_info(),
+                yes_mint: a.yes_mint.to_account_info(),
+                no_mint: a.no_mint.to_account_info(),
+                vault: a.vault.to_account_info(),
+                yes_metadata: a.yes_metadata.to_account_info(),
+                no_metadata: a.no_metadata.to_account_info(),
+                token_metadata_program: a.token_metadata_program.to_account_info(),
+                system_program: a.system_program.to_account_info(),
+                token_program: a.token_program.to_account_info(),
+                rent: a.rent.to_account_info(),
+                pm_amm: a.pm_amm.to_account_info(),
+            },
+            ctx.bumps.authority,
+            market_id,
+            end_ts,
+            name,
+            initial_price_bps,
         )?;
-
-        let mut data = INIT_MARKET.to_vec();
-        market_id.serialize(&mut data)?;
-        end_ts.serialize(&mut data)?;
-        name.serialize(&mut data)?;
-        initial_price_bps.serialize(&mut data)?;
-        let ix = Instruction {
-            program_id: PM_AMM,
-            accounts: vec![
-                AccountMeta::new(a.authority.key(), true),
-                AccountMeta::new(a.market.key(), false),
-                AccountMeta::new_readonly(a.collateral_mint.key(), false),
-                AccountMeta::new(a.yes_mint.key(), false),
-                AccountMeta::new(a.no_mint.key(), false),
-                AccountMeta::new(a.vault.key(), false),
-                AccountMeta::new(a.yes_metadata.key(), false),
-                AccountMeta::new(a.no_metadata.key(), false),
-                AccountMeta::new_readonly(a.token_metadata_program.key(), false),
-                AccountMeta::new_readonly(a.system_program.key(), false),
-                AccountMeta::new_readonly(a.token_program.key(), false),
-                AccountMeta::new_readonly(a.rent.key(), false),
-            ],
-            data,
-        };
-        invoke_signed(
-            &ix,
-            &[
-                a.authority.to_account_info(),
-                a.market.to_account_info(),
-                a.collateral_mint.to_account_info(),
-                a.yes_mint.to_account_info(),
-                a.no_mint.to_account_info(),
-                a.vault.to_account_info(),
-                a.yes_metadata.to_account_info(),
-                a.no_metadata.to_account_info(),
-                a.token_metadata_program.to_account_info(),
-                a.system_program.to_account_info(),
-                a.token_program.to_account_info(),
-                a.rent.to_account_info(),
-                a.pm_amm.to_account_info(),
-            ],
-            &[seeds],
-        )?;
-
-        let left = a.authority.lamports();
-        if left > 0 {
-            invoke_signed(
-                &system_transfer(a.authority.key(), a.payer.key(), left),
-                &[a.authority.to_account_info(), a.payer.to_account_info()],
-                &[seeds],
-            )?;
-        }
-
-        let start_ts = Clock::get()?.unix_timestamp;
-        let crash = &mut ctx.accounts.crash;
-        crash.market = ctx.accounts.market.key();
-        crash.creator = ctx.accounts.payer.key();
-        crash.strike_e8 = strike_e8;
-        crash.start_ts = start_ts;
-        crash.end_ts = end_ts;
-        crash.touched = false;
-        Ok(())
+        let (market, payer) = (a.market.key(), a.payer.key());
+        start_crash(&mut ctx.accounts.crash, market, payer, strike_e8, end_ts)
     }
 
-    /// Anyone may prove a touch with a fully verified Pyth price published inside the window.
+    /// Create a market on another Pyth feed (a tokenized stock, say). The feed is fixed for the market's life:
+    /// its record can only be made here, in the same instruction that creates the market.
+    pub fn create_feed_market(
+        ctx: Context<CreateFeedMarket>,
+        market_id: u64,
+        end_ts: i64,
+        name: String,
+        initial_price_bps: u16,
+        strike_e8: u64,
+        feed_id: [u8; 32],
+    ) -> Result<()> {
+        require!(strike_e8 > 0, LiqlineError::InvalidStrike);
+        require!(feed_id != SOL_USD && feed_id != [0u8; 32], LiqlineError::BadFeed);
+        let a = &ctx.accounts;
+        launch(
+            Launch {
+                payer: a.payer.to_account_info(),
+                authority: a.authority.to_account_info(),
+                market: a.market.to_account_info(),
+                collateral_mint: a.collateral_mint.to_account_info(),
+                yes_mint: a.yes_mint.to_account_info(),
+                no_mint: a.no_mint.to_account_info(),
+                vault: a.vault.to_account_info(),
+                yes_metadata: a.yes_metadata.to_account_info(),
+                no_metadata: a.no_metadata.to_account_info(),
+                token_metadata_program: a.token_metadata_program.to_account_info(),
+                system_program: a.system_program.to_account_info(),
+                token_program: a.token_program.to_account_info(),
+                rent: a.rent.to_account_info(),
+                pm_amm: a.pm_amm.to_account_info(),
+            },
+            ctx.bumps.authority,
+            market_id,
+            end_ts,
+            name,
+            initial_price_bps,
+        )?;
+        let (market, payer) = (a.market.key(), a.payer.key());
+        let feed = &mut ctx.accounts.feed;
+        feed.market = market;
+        feed.feed_id = feed_id;
+        start_crash(&mut ctx.accounts.crash, market, payer, strike_e8, end_ts)
+    }
+
+    /// Anyone may prove a touch with a fully verified Pyth price from the market's own feed, published inside
+    /// the window. A market with no feed record is a SOL/USD market. On any other feed the whole confidence
+    /// band must be at or below the strike, so one thin print in a quiet market can't settle it.
     pub fn record_touch(ctx: Context<RecordTouch>) -> Result<()> {
         let update = &ctx.accounts.price_update;
         require!(update.verification_level == VerificationLevel::Full, LiqlineError::BadPrice);
         let msg = &update.price_message;
-        require!(msg.feed_id == SOL_USD, LiqlineError::BadPrice);
+        let feed = &ctx.accounts.feed;
+        let own_feed = if *feed.owner == crate::ID {
+            Some(MarketFeed::try_deserialize(&mut &feed.try_borrow_data()?[..])?.feed_id)
+        } else {
+            None
+        };
+        require!(msg.feed_id == own_feed.unwrap_or(SOL_USD), LiqlineError::BadPrice);
         let crash = &mut ctx.accounts.crash;
         require!(
             msg.publish_time >= crash.start_ts && msg.publish_time <= crash.end_ts,
             LiqlineError::OutsideWindow
         );
-        let price = price_e8(msg.price, msg.exponent)?;
+        let high = if own_feed.is_some() { msg.price as i128 + msg.conf as i128 } else { msg.price as i128 };
+        let price = price_e8(high, msg.exponent)?;
         require!(price <= crash.strike_e8 as u128, LiqlineError::NotTouched);
         crash.touched = true;
         Ok(())
@@ -369,8 +379,92 @@ fn token_amount(acc: &AccountInfo) -> Result<u64> {
     Ok(u64::from_le_bytes(d.get(64..72).ok_or(LiqlineError::BadTokenAccount)?.try_into().unwrap()))
 }
 
+/// The accounts pm-AMM's initialize_market needs, shared by both ways of creating a market.
+struct Launch<'info> {
+    payer: AccountInfo<'info>,
+    authority: AccountInfo<'info>,
+    market: AccountInfo<'info>,
+    collateral_mint: AccountInfo<'info>,
+    yes_mint: AccountInfo<'info>,
+    no_mint: AccountInfo<'info>,
+    vault: AccountInfo<'info>,
+    yes_metadata: AccountInfo<'info>,
+    no_metadata: AccountInfo<'info>,
+    token_metadata_program: AccountInfo<'info>,
+    system_program: AccountInfo<'info>,
+    token_program: AccountInfo<'info>,
+    rent: AccountInfo<'info>,
+    pm_amm: AccountInfo<'info>,
+}
+
+/// Create the pm-AMM market with the authority PDA as its resolver. The PDA borrows rent from the payer
+/// and hands back whatever is left in the same instruction.
+fn launch(a: Launch, authority_bump: u8, market_id: u64, end_ts: i64, name: String, initial_price_bps: u16) -> Result<()> {
+    let seeds: &[&[u8]] = &[b"authority", &[authority_bump]];
+    invoke(&system_transfer(a.payer.key(), a.authority.key(), RENT_FLOAT), &[a.payer.clone(), a.authority.clone()])?;
+
+    let mut data = INIT_MARKET.to_vec();
+    market_id.serialize(&mut data)?;
+    end_ts.serialize(&mut data)?;
+    name.serialize(&mut data)?;
+    initial_price_bps.serialize(&mut data)?;
+    let ix = Instruction {
+        program_id: PM_AMM,
+        accounts: vec![
+            AccountMeta::new(a.authority.key(), true),
+            AccountMeta::new(a.market.key(), false),
+            AccountMeta::new_readonly(a.collateral_mint.key(), false),
+            AccountMeta::new(a.yes_mint.key(), false),
+            AccountMeta::new(a.no_mint.key(), false),
+            AccountMeta::new(a.vault.key(), false),
+            AccountMeta::new(a.yes_metadata.key(), false),
+            AccountMeta::new(a.no_metadata.key(), false),
+            AccountMeta::new_readonly(a.token_metadata_program.key(), false),
+            AccountMeta::new_readonly(a.system_program.key(), false),
+            AccountMeta::new_readonly(a.token_program.key(), false),
+            AccountMeta::new_readonly(a.rent.key(), false),
+        ],
+        data,
+    };
+    invoke_signed(
+        &ix,
+        &[
+            a.authority.clone(),
+            a.market.clone(),
+            a.collateral_mint.clone(),
+            a.yes_mint.clone(),
+            a.no_mint.clone(),
+            a.vault.clone(),
+            a.yes_metadata.clone(),
+            a.no_metadata.clone(),
+            a.token_metadata_program.clone(),
+            a.system_program.clone(),
+            a.token_program.clone(),
+            a.rent.clone(),
+            a.pm_amm.clone(),
+        ],
+        &[seeds],
+    )?;
+
+    let left = a.authority.lamports();
+    if left > 0 {
+        invoke_signed(&system_transfer(a.authority.key(), a.payer.key(), left), &[a.authority, a.payer], &[seeds])?;
+    }
+    Ok(())
+}
+
+fn start_crash(crash: &mut CrashMarket, market: Pubkey, creator: Pubkey, strike_e8: u64, end_ts: i64) -> Result<()> {
+    crash.market = market;
+    crash.creator = creator;
+    crash.strike_e8 = strike_e8;
+    crash.start_ts = Clock::get()?.unix_timestamp;
+    crash.end_ts = end_ts;
+    crash.touched = false;
+    Ok(())
+}
+
 /// Pyth price -> 8 decimals, rounded up so rounding can never create a touch.
-fn price_e8(price: i64, exponent: i32) -> Result<u128> {
+fn price_e8(price: i128, exponent: i32) -> Result<u128> {
     require!(price > 0 && (-18..=0).contains(&exponent), LiqlineError::BadPrice);
     let p = price as u128;
     let shift = exponent + 8;
@@ -396,11 +490,19 @@ fn system_transfer(from: Pubkey, to: Pubkey, lamports: u64) -> Instruction {
 pub struct CrashMarket {
     pub market: Pubkey,
     pub creator: Pubkey,
-    /// SOL/USD strike, 8 decimals.
+    /// Strike in USD, 8 decimals: SOL/USD, or the market's own feed when it has a MarketFeed.
     pub strike_e8: u64,
     pub start_ts: i64,
     pub end_ts: i64,
     pub touched: bool,
+}
+
+/// The Pyth feed a non-SOL market settles from. Made only by create_feed_market, with the market.
+#[account]
+#[derive(InitSpace)]
+pub struct MarketFeed {
+    pub market: Pubkey,
+    pub feed_id: [u8; 32],
 }
 
 /// The assistant's rules, set by the vault's owner. Amounts in raw USDC (6 decimals).
@@ -585,6 +687,50 @@ pub struct CreateMarket<'info> {
 }
 
 #[derive(Accounts)]
+pub struct CreateFeedMarket<'info> {
+    #[account(mut, address = ADMIN @ LiqlineError::NotAdmin)]
+    pub payer: Signer<'info>,
+    #[account(init, payer = payer, space = 8 + CrashMarket::INIT_SPACE, seeds = [b"crash", market.key().as_ref()], bump)]
+    pub crash: Account<'info, CrashMarket>,
+    /// CHECK: data-less PDA that owns every Liqline market.
+    #[account(mut, seeds = [b"authority"], bump)]
+    pub authority: UncheckedAccount<'info>,
+    /// CHECK: created and checked by pm-AMM.
+    #[account(mut)]
+    pub market: UncheckedAccount<'info>,
+    /// CHECK: checked by pm-AMM.
+    pub collateral_mint: UncheckedAccount<'info>,
+    /// CHECK: checked by pm-AMM.
+    #[account(mut)]
+    pub yes_mint: UncheckedAccount<'info>,
+    /// CHECK: checked by pm-AMM.
+    #[account(mut)]
+    pub no_mint: UncheckedAccount<'info>,
+    /// CHECK: checked by pm-AMM.
+    #[account(mut)]
+    pub vault: UncheckedAccount<'info>,
+    /// CHECK: checked by Metaplex.
+    #[account(mut)]
+    pub yes_metadata: UncheckedAccount<'info>,
+    /// CHECK: checked by Metaplex.
+    #[account(mut)]
+    pub no_metadata: UncheckedAccount<'info>,
+    /// CHECK: fixed address.
+    #[account(address = METAPLEX)]
+    pub token_metadata_program: UncheckedAccount<'info>,
+    /// CHECK: fixed address.
+    #[account(address = SPL_TOKEN)]
+    pub token_program: UncheckedAccount<'info>,
+    /// CHECK: fixed address.
+    #[account(address = PM_AMM)]
+    pub pm_amm: UncheckedAccount<'info>,
+    #[account(init, payer = payer, space = 8 + MarketFeed::INIT_SPACE, seeds = [b"feed", market.key().as_ref()], bump)]
+    pub feed: Account<'info, MarketFeed>,
+    pub system_program: Program<'info, System>,
+    pub rent: Sysvar<'info, Rent>,
+}
+
+#[derive(Accounts)]
 pub struct Resolve<'info> {
     #[account(has_one = market, seeds = [b"crash", market.key().as_ref()], bump)]
     pub crash: Account<'info, CrashMarket>,
@@ -605,6 +751,10 @@ pub struct RecordTouch<'info> {
     pub crash: Account<'info, CrashMarket>,
     /// Anchor checks this is owned by the Pyth receiver program.
     pub price_update: Box<Account<'info, PriceUpdateV2>>,
+    /// CHECK: this market's feed record. Only this program can create an account at this address, and only
+    /// with the market, so it is genuine if the program owns it; if it is empty the market is SOL/USD.
+    #[account(seeds = [b"feed", crash.market.as_ref()], bump)]
+    pub feed: UncheckedAccount<'info>,
 }
 
 #[derive(Accounts)]
@@ -631,7 +781,7 @@ pub enum LiqlineError {
     NotExpired,
     #[msg("Only the admin can create markets")]
     NotAdmin,
-    #[msg("Price is not a fully verified SOL/USD price")]
+    #[msg("Price is not a fully verified price from this market's Pyth feed")]
     BadPrice,
     #[msg("Price was published outside the market window")]
     OutsideWindow,
@@ -653,6 +803,8 @@ pub enum LiqlineError {
     PriceTooHigh,
     #[msg("Rules must have a price limit of 1 to 10,000 bps, a per-buy limit no larger than the daily one, and an end date in the future")]
     BadRules,
+    #[msg("A feed market needs a Pyth feed other than SOL/USD")]
+    BadFeed,
 }
 
 #[cfg(test)]
@@ -670,6 +822,13 @@ mod tests {
         assert!(price_e8(-1, -8).is_err());
         assert!(price_e8(1, 1).is_err());
         assert!(price_e8(1, -19).is_err());
+    }
+    #[test]
+    fn price_plus_confidence_is_scaled_whole() {
+        // 175.00 with a 0.40 band at expo -8: the band's top, 175.40, is what a feed market compares.
+        let (price, conf): (i64, u64) = (17_500_000_000, 40_000_000);
+        assert_eq!(price_e8(price as i128 + conf as i128, -8).unwrap(), 17_540_000_000);
+        assert_eq!(price_e8(i64::MAX as i128 + u64::MAX as i128, -8).unwrap(), i64::MAX as u128 + u64::MAX as u128);
     }
     #[test]
     fn feed_id_matches_pyth() {
