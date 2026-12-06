@@ -119,11 +119,31 @@ export class Liqline {
     return after - before;
   }
 
-  /** Swap with the minimum output taken from a dry run just before sending, so the quote matches the program. */
-  async swap(market: PublicKey, direction: SwapDirection, amountIn: number, slippageBps = 100): Promise<string> {
+  /**
+   * Swap with the minimum output taken from a dry run just before sending, so the quote matches the program.
+   * Tolerance: 1% normally, wider near the end, where the pool's liquidity (L·√(time left)) shrinks fastest
+   * and the price moves within seconds even with no other trades.
+   */
+  async swap(market: PublicKey, direction: SwapDirection, amountIn: number, slippageBps?: number): Promise<string> {
+    if (slippageBps === undefined) {
+      const left = ((await this.pm.fetchMarket(market))?.endTs.toNumber() ?? 0) - Math.floor(Date.now() / 1000);
+      slippageBps = left < 30 * 60 ? 500 : left < 3 * 3600 ? 200 : 100;
+    }
     const out = await this.simulateSwap(market, direction, amountIn);
     if (out <= 0) throw new Error("the pool would pay nothing for this trade");
     return this.pm.send.swap(market, direction, amountIn, Math.floor((out * (10_000 - slippageBps)) / 10_000));
+  }
+
+  /**
+   * Take all of this wallet's liquidity out of a market. Used by the keeper once a crash is proven:
+   * the pool can't settle before its end time, and until then it would sell YES (now certain to win)
+   * at the old price. With the liquidity out, every swap is refused. YES and NO holders are unaffected:
+   * each pair stays backed by 1 USDC in the market's vault. Returns null if there was nothing to take.
+   */
+  async pullLiquidity(market: PublicKey): Promise<string | null> {
+    const lp = await this.pm.fetchLpPosition(market, this.provider.wallet.publicKey);
+    if (!lp || lp.shares.isZero()) return null;
+    return this.pm.send.withdrawLiquidity(market, lp.shares);
   }
 
   resolve(market: PublicKey): Promise<string> {
