@@ -1,6 +1,6 @@
 "use client";
 import { friendlyError } from "./errors";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useConnection } from "@solana/wallet-adapter-react";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { PublicKey } from "@solana/web3.js";
@@ -36,15 +36,21 @@ export function useMarkets(owner: PublicKey | null) {
   const { connection } = useConnection();
   const [data, setData] = useState<MarketsData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const known = useRef(new Map<string, CrashMarket>());
+  const lastAccounts = useRef(new Map<string, MarketAccount>());
 
   const load = useCallback(async () => {
     try {
       const pm = PmAmmClient.readOnly(connection, PM_AMM, USDC);
-      const crashes = await listCrashMarkets(connection);
+      // Markets are never deleted on-chain, but one RPC node can lag behind another and miss a market
+      // created a minute ago. Keep every market we've seen, so a card never blinks out and back.
+      for (const c of await listCrashMarkets(connection)) known.current.set(c.market.toBase58(), c);
+      const crashes = [...known.current.values()].sort((x, y) => x.startTs - y.startTs);
       const [accounts, pyth] = await Promise.all([fetchMarkets(pm, crashes.map((c) => c.market)), readPythSol(connection)]);
       const rows = crashes.flatMap((crash, i) => {
-        const account = accounts[i];
+        const account = accounts[i] ?? lastAccounts.current.get(crash.market.toBase58());
         if (!account) return [];
+        lastAccounts.current.set(crash.market.toBase58(), account);
         const name = Buffer.from(account.name).toString("utf8").replace(/\0+$/, "");
         return [{ crash, account, state: marketState(account), yesMint: pm.yesMint(crash.market), noMint: pm.noMint(crash.market), ...parseName(name), yes: 0, no: 0 }];
       });

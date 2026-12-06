@@ -89,14 +89,20 @@ export function PositionPanel({ value, onChange, defaultWallet, mark }: { value:
       <div className="space-y-2">
         <p className="label">Or enter it by hand</p>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-          <select className="input" value={form.side} onChange={set("side")}>
-            <option value="long">Long</option>
-            <option value="short">Short</option>
-          </select>
-          <input className="input" inputMode="decimal" placeholder="Size (SOL)" value={form.size} onChange={set("size")} />
-          <input className="input" inputMode="decimal" placeholder="Entry ($)" value={form.entry} onChange={set("entry")} />
-          <input className="input" inputMode="decimal" placeholder="Collateral ($)" value={form.collateral} onChange={set("collateral")} />
-          <input className="input" inputMode="decimal" placeholder="Margin %" value={form.margin} onChange={set("margin")} title="Maintenance margin: check your venue. Only used for the estimate." />
+          <label className="space-y-1"><span className="label">Side</span>
+            <select className="input w-full" value={form.side} onChange={set("side")}>
+              <option value="long">Long</option>
+              <option value="short">Short</option>
+            </select>
+          </label>
+          <label className="space-y-1"><span className="label">Size (SOL)</span>
+            <input className="input w-full" inputMode="decimal" placeholder="Size (SOL)" value={form.size} onChange={set("size")} /></label>
+          <label className="space-y-1"><span className="label">Entry price ($)</span>
+            <input className="input w-full" inputMode="decimal" placeholder="Entry ($)" value={form.entry} onChange={set("entry")} /></label>
+          <label className="space-y-1"><span className="label">Collateral ($)</span>
+            <input className="input w-full" inputMode="decimal" placeholder="Collateral ($)" value={form.collateral} onChange={set("collateral")} /></label>
+          <label className="space-y-1"><span className="label">Margin %</span>
+            <input className="input w-full" inputMode="decimal" placeholder="Margin %" value={form.margin} onChange={set("margin")} title="Maintenance margin: check your venue. Only used for the estimate." /></label>
         </div>
         <button className="btn-ghost" onClick={useManual}>Use this position</button>
         <p className="text-xs text-faint">Margin % is the maintenance margin. Check your venue: it is only used when the venue's own liquidation price is not available.</p>

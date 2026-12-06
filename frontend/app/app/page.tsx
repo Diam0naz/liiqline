@@ -20,7 +20,9 @@ export default function Home() {
   const burner = useBurner();
   useEffect(() => { if (burner.status === "ready") void reload(); }, [burner.status, reload]);
   const { position, setPosition } = usePosition();
-  const holds = !!data?.markets.some((m) => m.yes > 0 || m.no > 0);
+  // Markets claimed in this visit keep their card, so "Claim: confirmed" stays on screen after the shares are gone.
+  const [claimed, setClaimed] = useState<string[]>([]);
+  const holds = !!data?.markets.some((m) => m.yes > 0 || m.no > 0) || claimed.length > 0;
   const [md, setMd] = useState<MarketData | null>(null);
   const [mdError, setMdError] = useState<string | null>(null);
   const { connection } = useConnection();
@@ -34,7 +36,7 @@ export default function Home() {
     const ask = async (url: string, body: object, name: string) => {
       try {
         const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-        const out = (await res.json()) as { signature?: string; error?: string };
+        const out = (await res.json().catch(() => ({ error: `the server answered ${res.status}` }))) as { signature?: string; error?: string };
         if (!res.ok) throw new Error(out.error ?? `${res.status}`);
         if (out.signature) await connection.confirmTransaction(out.signature, "confirmed");
         return null;
@@ -88,7 +90,7 @@ export default function Home() {
       <div id="risk" className="scroll-mt-6">{position && data && <RiskCard p={position} pyth={data.pyth} funding={md?.funding ?? null} fundingAt={md?.at} />}</div>
       {/* Step 3 appears once there's a position to cover. If you already hold shares, it shows anyway so you can cash out or claim. */}
       {data && (position || holds) ? (
-        <div id="cover" className="scroll-mt-6"><Shield title={position ? "3. Cover a crash" : "Your cover"} markets={data.markets} pyth={data.pyth} position={position} history={md?.touch ?? null} historyAt={md?.at} liqline={signer.liqline} usdcBalance={data.usdc} onDone={() => void reload()} /></div>
+        <div id="cover" className="scroll-mt-6"><Shield title={position ? "3. Cover a crash" : "Your cover"} markets={data.markets} pyth={data.pyth} position={position} history={md?.touch ?? null} historyAt={md?.at} liqline={signer.liqline} usdcBalance={data.usdc} onDone={() => void reload()} claimed={claimed} onClaimed={(k) => setClaimed((c) => (c.includes(k) ? c : [...c, k]))} /></div>
       ) : (
         !error && !data && <p className="text-sm text-faint">Loading markets…</p>
       )}
