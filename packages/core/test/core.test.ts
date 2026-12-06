@@ -49,6 +49,21 @@ describe("touch frequency", () => {
   it.each([[0, 100], [0.1234, 1234], [1, 9900]])("bps %d", (f, want) => expect(c.startingBps(f)).toBe(want));
 });
 
+describe("value check", () => {
+  const prices = [100, 100, 90, 95, 96, 97];
+  it("odds come from the touch rate over the hours left", () => {
+    const o = c.historicalOdds(prices, 0.1, 1.5); // rounds up to 2 hours
+    expect(o).toMatchObject({ freq: 0.5, horizon: 2, windows: 4, hits: 2 });
+    expect(o.low).toBeLessThan(0.5);
+    expect(o.high).toBeGreaterThan(0.5);
+  });
+  it("at or past the line the odds are 1", () => expect(c.historicalOdds(prices, -0.01, 24)).toMatchObject({ freq: 1, low: 1, high: 1 }));
+  it("under an hour counts as one hour", () => expect(c.historicalOdds(prices, 0.1, 0.2).horizon).toBe(1));
+  it.each([[0.01, "cheap"], [0.5, "fair"], [0.99, "expensive"]] as const)("price %d is %s", (p, want) =>
+    expect(c.valueVerdict(p, { low: 0.1, high: 0.9 })).toBe(want));
+  it("rejects a price outside 0..1", () => expect(() => c.valueVerdict(1.2, { low: 0, high: 1 })).toThrow(RangeError));
+});
+
 describe("hedge", () => {
   it("strike", () => expect(c.strikePrice(200, 0.05)).toBe(190));
   it("covers loss at strike", () => expect(c.hedgeShares(long(10, 100, 200), 90)).toBe(100));

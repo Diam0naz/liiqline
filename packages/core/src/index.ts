@@ -86,6 +86,27 @@ export function touchFrequency(prices: readonly number[], k: number, horizon = 2
   };
 }
 
+/**
+ * How often SOL fell `drop` (a fraction) within `hours`, from hourly prices: the history's answer to
+ * "what should cover for this fall cost?". The interval uses non-overlapping windows only, so it is honest.
+ * Hourly prices miss falls that recover inside the hour, so the true rate is likely a little higher.
+ */
+export function historicalOdds(prices: readonly number[], drop: number, hours: number) {
+  if (!(drop < 1)) throw new RangeError("drop must be below 1");
+  const horizon = Math.max(1, Math.ceil(hours));
+  if (drop <= 0) return { freq: 1, low: 1, high: 1, windows: 0, hits: 0, horizon }; // already at or below the line
+  const t = touchFrequency(prices, drop, horizon);
+  return { freq: t.freq, low: t.independent.interval.low, high: t.independent.interval.high, windows: t.windows, hits: t.hits, horizon };
+}
+
+export type Verdict = "cheap" | "fair" | "expensive";
+
+/** Compare a market's YES price with the history's range. Inside the range is "fair". */
+export function valueVerdict(yesPrice: number, odds: { low: number; high: number }): Verdict {
+  if (!(yesPrice >= 0 && yesPrice <= 1)) throw new RangeError("yesPrice must be in [0, 1]");
+  return yesPrice < odds.low ? "cheap" : yesPrice > odds.high ? "expensive" : "fair";
+}
+
 /** pm-AMM accepts 100..9900 bps. */
 export function startingBps(freq: number, min = 100, max = 9900): number {
   if (!(freq >= 0 && freq <= 1)) throw new RangeError("freq must be in [0, 1]");
