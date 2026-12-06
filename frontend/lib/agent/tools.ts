@@ -4,8 +4,9 @@ import { Connection, PublicKey } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { PmAmmClient, type MarketAccount } from "@pm-amm/sdk";
 import { hedgeShares, liquidationDistance, liquidationPrice, shock, touchFrequency, type Position } from "@liqline/core";
-import { fetchJupiterSolPositions, hourlyPrices } from "@liqline/data";
+import { fetchJupiterSolPositions } from "@liqline/data";
 import { CLUSTERS, GRACE_SECS, PM_AMM, fetchMarkets, listCrashMarkets, marketState, readPythSol, usdcForShares, type Cluster, type CrashMarket } from "@liqline/markets";
+import { HISTORY_SOURCE, HOURLY_NOTE, checkup, marketValue, solHistory } from "@/lib/checkup";
 import type { ActionKind, AgentAction, AgentUiStep, ChatContext, Page, PositionShape, Section } from "./types";
 
 /**
@@ -43,7 +44,8 @@ const positionProps = {
 
 export const TOOLS: ToolDef[] = [
   { name: "get_sol_price", description: "Live SOL/USD price from Pyth, the price that settles every market, with its confidence and age.", parameters: obj({}, []) },
-  { name: "list_markets", description: "Every crash market: question, strike, how far SOL is above the strike, YES price (the market's odds of a touch), pool size, time left, and whether it was touched or settled.", parameters: obj({}, []) },
+  { name: "list_markets", description: "Every crash market: question, strike, how far SOL is above the strike, YES price (the market's odds of a touch), time left, whether it was touched or settled, and for open markets a value check: how often SOL fell that far in that much time over the last year, and whether the YES price looks cheap, fair or expensive next to that.", parameters: obj({}, []) },
+  { name: "checkup_wallet", description: "Position checkup for any Solana wallet address, no connection needed: its SOL perp positions on Jupiter Perps (mainnet, read-only), how far SOL can fall before each is liquidated, how often SOL fell that far within a day last year, and the best open cover market with shares, cost and value check.", parameters: obj({ wallet: str("Solana wallet address") }, ["wallet"]) },
   { name: "get_wallet", description: "The person's wallet: USDC and SOL, YES/NO shares in each market, and anything they can claim. Uses the wallet the app is connected to.", parameters: obj({}, []) },
   { name: "get_position", description: "The SOL perp position the person entered on the app page, if any.", parameters: obj({}, []) },
   {
@@ -137,9 +139,37 @@ export async function runTool(name: string, args: Record<string, unknown>, ctx: 
         return { price_usd: r2(p.price), confidence_usd: Number(p.conf.toFixed(4)), seconds_old: now() - p.publishTime, source: "Pyth SOL/USD on-chain" };
       }
       case "list_markets": {
-        const price = (await readPythSol(connection())).price;
-        const all = (await markets(ctx)).slice().reverse().slice(0, 10).map((m) => describe(m, price));
-        return { sol_price_usd: r2(price), markets: all, note: "Newest first. YES pays 1 USDC per share if SOL touches the strike before the end." };
+        const [price, prices] = await Promise.all([readPythSol(connection()).then((p) => p.price), solHistory().catch(() => null)]);
+        // Open markets first (newest first), then the most recent others: test markets must never push an open one out of the list.
+        const t = now(), newest = (await markets(ctx)).slice().reverse();
+        const isOpen = (m: Loaded) => !!m.account && !m.account.resolved && t < m.crash.endTs;
+        const all = [...newest.filter(isOpen), ...newest.filter((m) => !isOpen(m))].slice(0, 10).map((m) => {
+          const v = prices ? marketValue(m, price, prices) : null;
+          return { ...describe(m, price), value_check: v ? { verdict: v.verdict, history_rate: pctText(v.history.freq), history_range: `${pctText(v.history.low)}–${pctText(v.history.high)}`, fall_needed: pctText(v.fallNeeded), window_hours: v.history.horizonHours, in_words: v.words } : undefined };
+        });
+        return {
+          sol_price_usd: r2(price), markets: all,
+          sources: ["Pyth SOL/USD on-chain (live price)", `Liqline markets on Solana ${cluster()}`, prices ? HISTORY_SOURCE : "CoinGecko history unavailable just now: no value check"],
+          note: `Open markets first, then the latest others. YES pays 1 USDC per share if SOL touches the strike before the end. ${HOURLY_NOTE}`,
+        };
+      }
+      case "checkup_wallet": {
+        const w = String(args.wallet ?? "").trim();
+        new PublicKey(w);
+        const r = await checkup(w);
+        if (r.positions.length === 0) return { positions: [], note: "No open SOL perp positions on Jupiter Perps for this wallet.", sources: r.sources };
+        return {
+          sol_price_usd: r2(r.solPrice),
+          positions: r.positions.map((p) => ({
+            side: p.side, size_sol: r2(p.size), leverage: r2(p.leverage), entry_usd: r2(p.entry), mark_usd: r2(p.mark), collateral_usd: r2(p.collateral),
+            liquidation_usd: r2(p.liquidationPrice), room_before_liquidation: pctText(p.room),
+            fell_that_far_within_a_day: p.dayOdds ? pctText(p.dayOdds.freq) : null,
+            summary: p.summary,
+            cover: p.cover ? { market: p.cover.value.market, shares: p.cover.shares, cost_usdc: p.cover.costUsdc, pays_before_liquidation: p.cover.paysFirst, value_verdict: p.cover.value.verdict } : null,
+            cover_note: p.coverNote,
+          })),
+          sources: r.sources, note: r.note,
+        };
       }
       case "get_wallet": {
         const owner = wallet(ctx);
@@ -194,9 +224,9 @@ export async function runTool(name: string, args: Record<string, unknown>, ctx: 
         if (touchCache && Date.now() - touchCache.at < 3_600_000) return touchCache.body;
         const base = process.env.COINGECKO_API_BASE, key = process.env.COINGECKO_API_KEY;
         if (!base || !key) return { error: "CoinGecko is not configured on the server." };
-        const h = await hourlyPrices({ base, key }, 365, Date.now());
+        const h = { prices: await solHistory() };
         const rate = (k: number) => { const t = touchFrequency(h.prices, k); return { share_of_days: pctText(t.freq), windows: t.windows, hits: t.hits }; };
-        const body = { drop_5pct_within_24h: rate(0.05), drop_10pct_within_24h: rate(0.1), source: "Data by CoinGecko, hourly prices, last 365 days", note: "Hourly prices miss quick drops, so the real rate is likely higher." };
+        const body = { drop_5pct_within_24h: rate(0.05), drop_10pct_within_24h: rate(0.1), source: HISTORY_SOURCE, note: HOURLY_NOTE };
         touchCache = { at: Date.now(), body };
         return body;
       }
@@ -288,7 +318,7 @@ export function systemPrompt(context: ChatContext): string {
 What Liqline does:
 - Shows a SOL perp trader how close they are to liquidation (liquidation price, distance, a shock simulator).
 - Sells one-day crash cover: YES shares in a PREDICT pm-AMM market “Will SOL touch the strike (usually 5% below the start price) before the end?”. Each YES pays 1 USDC on a touch, nothing otherwise.
-- Our Solana program settles each market from signed Pyth prices. Anyone can prove a crash or settle; a keeper bot does it too, checking every hour, so a very quick drop can be missed and the market would settle NO.
+- Our Solana program settles each market from signed Pyth prices. Anyone can prove a crash or settle; a keeper bot does it too on a schedule (about every 15 minutes, sometimes less often), so a very quick drop can be missed and the market would settle NO.
 - People can sell (cash out) shares at any time before settlement, at the pool's price.
 
 Pages: / home · /app position, risk and cover (sections: position, risk, cover) · /monitor live health dashboard · /analytics usage, volume and outcomes over time · /proof every market and transaction · /privacy.
@@ -300,9 +330,12 @@ How you work:
 - If the position's source is "demo", it's a sample trade, not the person's own. Say so when you talk about it.
 - Help people find their way: when they ask where something is, or what to do next, use navigate.
 - For portfolio help, read their position and wallet, then explain their risk in plain words: liquidation price, how far away it is, what the strike would do, and what cover would cost and pay.
+- Value check: before you suggest, quote or buy cover, read list_markets' value_check for that market. Say plainly whether the YES price looks cheap, fair or expensive next to history, with both numbers. History is one opinion, not a promise: hourly prices miss quick drops, and today may not look like last year.
+- Name your sources when you give numbers: Pyth for the live SOL price, CoinGecko for history ("Data by CoinGecko API"), Jupiter Perps for positions, the market account for YES prices.
+- If someone gives a wallet address and asks about its risk, use checkup_wallet. It needs no connection.
 - You may suggest a cover size from analyze_position and explain the trade-off: cover costs money and pays nothing if SOL doesn't touch the line; a small pool makes big orders expensive. Give the numbers and let them decide. Don't pressure, and don't promise outcomes.
 ${context.autoTrade && context.walletKind === "test"
-  ? `- The person let you trade for their test wallet. propose_* actions now run by themselves as soon as you call them, within their limits: at most ${context.autoTrade.maxPerTrade} USDC per buy, ${context.autoTrade.leftToday} USDC left today. A buy over the limit doesn't run: it shows a button instead. Only act on what they asked for or clearly agreed to in this chat, one action per request unless they asked for more. Say “I'm buying …” or “I'm settling …”: the result shows under your message. Before a buy, quote it (quote_cover) and say the cost.`
+  ? `- The person let you trade for their test wallet. propose_* actions now run by themselves as soon as you call them, within their limits: at most ${context.autoTrade.maxPerTrade} USDC per buy, ${context.autoTrade.leftToday} USDC left today. A buy over the limit doesn't run: it shows a button instead. Only act on what they asked for or clearly agreed to in this chat, one action per request unless they asked for more. Say “I'm buying …” or “I'm settling …”: the result shows under your message. Before a buy, quote it (quote_cover) and say the cost. If the value check says the cover looks expensive, don't buy: explain why with the numbers and let them tell you to go ahead. If you decide not to act, say exactly why.`
   : `- Actions are proposals: propose_* tools show a button the person presses and signs. Say “I've added a button to …”, never “I've done …”. Only propose what they asked for or agreed to.`}
 - This is information about this app, not financial advice. Say so briefly if they ask what they should do with real money.
 - Never ask for, or accept, seed phrases or private keys. If someone shares one, tell them to treat it as exposed and move their funds.
