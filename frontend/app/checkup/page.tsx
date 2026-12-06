@@ -5,6 +5,7 @@ import { useState } from "react";
 import { friendlyError } from "@/lib/errors";
 import { usd } from "@/components/ShowMath";
 import { useSigner } from "@/lib/wallet";
+import { CrashOdds } from "@/components/CrashOdds";
 
 interface Value { market: string; name: string; strike: number; yesPrice: number; verdict: "cheap" | "fair" | "expensive"; words: string }
 interface Checked {
@@ -90,6 +91,8 @@ export default function Checkup() {
           </footer>
         </section>
       )}
+
+      <CrashOdds />
     </>
   );
 }
