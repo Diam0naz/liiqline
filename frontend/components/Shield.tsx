@@ -88,11 +88,30 @@ function useTx(onDone: () => void) {
   return { busy, msg, run };
 }
 
+/** The value check from the server, by market address. Refreshed every minute; null until the first answer. */
+interface ValueRow { yesPrice: number; fallNeeded: number; verdict: "cheap" | "fair" | "expensive"; words: string; history: { freq: number; low: number; high: number; windows: number; hits: number; horizonHours: number } }
+function useValues(): Record<string, ValueRow> | null {
+  const [values, setValues] = useState<Record<string, ValueRow> | null>(null);
+  useEffect(() => {
+    let live = true;
+    const load = () => fetch("/api/value").then((r) => r.ok ? r.json() : null).then((b: { values?: (ValueRow & { market: string })[] } | null) => {
+      if (live && b?.values) setValues(Object.fromEntries(b.values.map((v) => [v.market, v])));
+    }).catch(() => {}); // the card just shows no verdict
+    void load();
+    const t = setInterval(load, 60_000);
+    return () => { live = false; clearInterval(t); };
+  }, []);
+  return values;
+}
+
+const VERDICT_STYLE = { cheap: "bg-mint", fair: "bg-sky", expensive: "bg-rose" } as const;
+
 export function Shield(props: Props) {
   // Which cards are open, by market address. Kept here so a card that gets rebuilt stays as the person left it.
   const [opened, setOpened] = useState<Record<string, boolean>>({});
   const isOpen = (m: LiveMarket, byDefault: boolean) => opened[m.crash.market.toBase58()] ?? byDefault;
   const toggle = (m: LiveMarket, byDefault: boolean) => setOpened((o) => ({ ...o, [m.crash.market.toBase58()]: !(o[m.crash.market.toBase58()] ?? byDefault) }));
+  const values = useValues();
   const open = props.markets.filter((m) => !m.account.resolved);
   const held = props.markets.filter((m) => m.account.resolved && (m.yes > 0 || m.no > 0 || props.claimed?.includes(m.crash.market.toBase58())));
   return (
@@ -103,7 +122,7 @@ export function Shield(props: Props) {
         Settled on-chain from signed Pyth prices: nobody picks the winner.
       </p>
       {open.length === 0 && <p className="text-sm text-faint">No open markets right now. A new one opens every day at 14:00 UTC.</p>}
-      {open.map((m, i) => { const d = i === 0 || m.yes > 0 || m.no > 0; return <MarketCard key={m.crash.market.toBase58()} m={m} {...props} isOpen={isOpen(m, d)} onToggle={() => toggle(m, d)} />; })}
+      {open.map((m, i) => { const d = i === 0 || m.yes > 0 || m.no > 0; return <MarketCard key={m.crash.market.toBase58()} m={m} {...props} value={values?.[m.crash.market.toBase58()]} isOpen={isOpen(m, d)} onToggle={() => toggle(m, d)} />; })}
       {held.length > 0 && (
         <div className="space-y-3">
           <h3 className="font-semibold">Settled markets you hold</h3>
@@ -114,7 +133,7 @@ export function Shield(props: Props) {
   );
 }
 
-function MarketCard({ m, pyth, position, history, historyAt, liqline, usdcBalance, onDone, onClaimed, isOpen, onToggle }: Props & { m: LiveMarket; isOpen: boolean; onToggle(): void }) {
+function MarketCard({ m, pyth, position, history, historyAt, liqline, usdcBalance, onDone, onClaimed, isOpen, onToggle, value }: Props & { m: LiveMarket; isOpen: boolean; onToggle(): void; value?: ValueRow }) {
   const { busy, msg, run } = useTx(onDone);
   const now = useNow(!m.account.resolved);
   const bodyId = `market-${m.crash.market.toBase58()}`;
@@ -193,6 +212,14 @@ function MarketCard({ m, pyth, position, history, historyAt, liqline, usdcBalanc
           ) : <p className="text-sm text-faint">{history ? "History unavailable." : "Loading history…"}</p>}
         </div>}
       </div>
+
+      {value && !account.resolved && !ended && !crash.touched && (
+        <div className="rounded-lg border-2 border-ink bg-cream p-3 text-sm">
+          <p className="flex flex-wrap items-center gap-2"><span className="label">Value check</span><span className={`tag ${VERDICT_STYLE[value.verdict]}`}>Price {value.verdict}</span></p>
+          <p className="mt-1">{value.words}</p>
+          <ShowMath info={{ formula: "share of past windows of the time left in which SOL fell as far as this line is below the live price; range = Wilson 95% on non-overlapping windows", inputs: { "fall needed": pct(value.fallNeeded), "window (hours)": value.history.horizonHours, hits: value.history.hits, windows: value.history.windows }, source: "Data by CoinGecko API (hourly SOL/USD, last 365 days); Pyth SOL/USD for the live price" }} />
+        </div>
+      )}
 
       {!account.resolved && !ended && crash.touched && (
         <p className="rounded-lg border-2 border-ink bg-sun/40 p-3 text-sm">
