@@ -6,7 +6,7 @@ import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { PublicKey } from "@solana/web3.js";
 import type { MarketAccount } from "@pm-amm/sdk";
 import { PmAmmClient } from "@pm-amm/sdk";
-import { PM_AMM, fetchMarkets, listCrashMarkets, marketState, readPythSol, type CrashMarket, type MarketState, type PythPrice } from "@liqline/markets";
+import { PM_AMM, fetchMarkets, listSolMarkets, marketState, readPythSol, type CrashMarket, type MarketState, type PythPrice } from "@liqline/markets";
 import { USDC } from "./config";
 
 export interface LiveMarket {
@@ -44,7 +44,7 @@ export function useMarkets(owner: PublicKey | null) {
       const pm = PmAmmClient.readOnly(connection, PM_AMM, USDC);
       // Markets are never deleted on-chain, but one RPC node can lag behind another and miss a market
       // created a minute ago. Keep every market we've seen, so a card never blinks out and back.
-      for (const c of await listCrashMarkets(connection)) known.current.set(c.market.toBase58(), c);
+      for (const c of await listSolMarkets(connection)) known.current.set(c.market.toBase58(), c);
       const crashes = [...known.current.values()].sort((x, y) => x.startTs - y.startTs);
       const [accounts, pyth] = await Promise.all([fetchMarkets(pm, crashes.map((c) => c.market)), readPythSol(connection)]);
       const rows = crashes.flatMap((crash, i) => {

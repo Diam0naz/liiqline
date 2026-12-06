@@ -5,7 +5,7 @@ import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { PmAmmClient, type MarketAccount } from "@pm-amm/sdk";
 import { hedgeShares, liquidationDistance, liquidationPrice, shock, touchFrequency, type Position } from "@liqline/core";
 import { fetchJupiterSolPositions } from "@liqline/data";
-import { CLUSTERS, GRACE_SECS, PM_AMM, fetchMarkets, listCrashMarkets, marketState, readPythSol, usdcForShares, type Cluster, type CrashMarket } from "@liqline/markets";
+import { CLUSTERS, GRACE_SECS, PM_AMM, fetchMarkets, listSolMarkets, marketState, readPythSol, usdcForShares, type Cluster, type CrashMarket } from "@liqline/markets";
 import { HISTORY_SOURCE, HOURLY_NOTE, checkup, marketValue, solHistory } from "@/lib/checkup";
 import { readVault, vaultBuy, verifySession } from "@/lib/vault";
 import { crashOdds, listAssets } from "@/lib/odds";
@@ -97,7 +97,7 @@ const pm = () => PmAmmClient.readOnly(connection(), PM_AMM, CLUSTERS[cluster()].
 
 async function markets(ctx: ToolContext): Promise<Loaded[]> {
   if (ctx.cache.markets) return ctx.cache.markets;
-  const crashes = await listCrashMarkets(connection());
+  const crashes = await listSolMarkets(connection());
   const accounts = await fetchMarkets(pm(), crashes.map((c) => c.market));
   ctx.cache.markets = crashes.map((crash, i) => {
     const account = accounts[i] ?? null;

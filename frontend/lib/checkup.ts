@@ -9,7 +9,7 @@ import { Connection } from "@solana/web3.js";
 import { PmAmmClient, type MarketAccount } from "@pm-amm/sdk";
 import { hedgeShares, historicalOdds, valueVerdict, type Verdict } from "@liqline/core";
 import { fetchJupiterSolPositions, hourlyPrices, type JupiterPosition } from "@liqline/data";
-import { CLUSTERS, PM_AMM, fetchMarkets, listCrashMarkets, marketState, readPythSol, usdcForShares, type Cluster, type CrashMarket } from "@liqline/markets";
+import { CLUSTERS, PM_AMM, fetchMarkets, listSolMarkets, marketState, readPythSol, usdcForShares, type Cluster, type CrashMarket } from "@liqline/markets";
 
 export const HISTORY_DAYS = 365;
 export const HISTORY_SOURCE = `Data by CoinGecko API: hourly SOL/USD prices, last ${HISTORY_DAYS} days`;
@@ -29,7 +29,7 @@ export const pmClient = () => PmAmmClient.readOnly(connection(), PM_AMM, CLUSTER
 export interface Loaded { crash: CrashMarket; account: MarketAccount | null; name: string }
 
 export async function loadMarkets(): Promise<Loaded[]> {
-  const crashes = await listCrashMarkets(connection());
+  const crashes = await listSolMarkets(connection());
   const accounts = await fetchMarkets(pmClient(), crashes.map((c) => c.market));
   return crashes.map((crash, i) => {
     const account = accounts[i] ?? null;

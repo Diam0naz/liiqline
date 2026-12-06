@@ -7,7 +7,7 @@ import { NextResponse } from "next/server";
 import { Connection, PublicKey } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { PmAmmClient } from "@pm-amm/sdk";
-import { CLUSTERS, GRACE_SECS, PM_AMM, fetchMarkets, listCrashMarkets, marketState, readPythSol, type Cluster } from "@liqline/markets";
+import { CLUSTERS, GRACE_SECS, PM_AMM, fetchMarkets, listSolMarkets, marketState, readPythSol, type Cluster } from "@liqline/markets";
 import { priceRange } from "@liqline/data";
 import { KEEPER_ADDRESS, SPONSOR_ADDRESS } from "@/lib/config";
 
@@ -49,7 +49,7 @@ export async function GET() {
 
     const [pyth, crashes, slot, keeperSol, keeperUsdc, sponsorSol, points] = await Promise.all([
       readPythSol(conn),
-      listCrashMarkets(conn),
+      listSolMarkets(conn),
       conn.getSlot("confirmed"),
       conn.getBalance(keeper),
       tokenBalance(getAssociatedTokenAddressSync(usdc, keeper)),
