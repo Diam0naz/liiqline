@@ -50,10 +50,38 @@ Only the admin wallet. Our program refuses anyone else, on purpose: it keeps eve
 ## How it works
 
 1. **Price the risk.** From your position we work out your liquidation price and how far SOL is from it. If you load from Jupiter Perps, we use Jupiter's own liquidation price.
-2. **Open a market.** Each day the keeper opens a 24-hour market on the [PREDICT pm-AMM](https://predict-pm-amm.dev/). Its strike is 5% below the live Pyth price. It starts at how often SOL fell 5% within a day over the last year: about 1 day in 10 (Data by CoinGecko).
+2. **Open a market.** Each day the keeper opens a 24-hour market on the [PREDICT pm-AMM](https://predict-pm-amm.dev/). Its strike is 5% below the live Pyth price. It starts at how often SOL fell 5% within a day over the last year: about 1 day in 10 (Data by CoinGecko API).
 3. **Prove a crash.** If SOL touches the strike, anyone can send a signed Pyth price to our program. The program checks the price account, the time window and the strike, then marks the market as touched.
 4. **Stop trading.** The pool can only settle after its end time, and until then it would keep selling YES, now certain to win, at the old price. So as soon as a market is touched, the keeper takes its liquidity out of the pool, and every trade is refused from then on. People holding YES or NO are not affected: each pair stays backed by 1 USDC in the market's vault. The app also hides buying and cashing out once a crash is proven.
 5. **Settle.** Five minutes after the market ends, anyone can settle it: YES if a touch was proven, NO if not. Winners claim 1 USDC per share.
+
+## How Coingecko API is used
+
+CoinGecko is where Liqline's prices for risk come from. Pyth settles the markets; CoinGecko tells us, and the trader, how likely a crash is and whether cover is fairly priced. The key stays on the server (`COINGECKO_API_KEY`, sent as a header, never in a URL), and every screen that shows this data says "Data by CoinGecko API".
+
+| Endpoint | What we do with it | Where |
+|---|---|---|
+| `/coins/solana/market_chart/range` | A year of hourly SOL/USD prices, fetched in 90-day chunks so CoinGecko returns hourly points. We count how often SOL fell 5% (or 10%) within 24 hours. | `packages/data` |
+| | **Opening price of every market.** The keeper opens each day's market at that historical rate (about 1 day in 10 for 5%). | `scripts/keeper/create-markets.ts` |
+| | **Value check.** For every open market, how often SOL fell as far as the strike is below the live price, in the hours the market has left, with a 95% range. The YES price is called cheap, fair or expensive next to it. | market cards, `/api/value`, the assistant |
+| | **Position checkup.** How often SOL fell as far as a position's liquidation price within a day. | `/checkup`, the assistant |
+| | **Settlement cross-check.** Before settling a market NO, the keeper checks CoinGecko's prices over the market's window. If they reached the strike but no Pyth touch was proven, it refuses to settle and raises an alert. | `scripts/keeper/resolve-markets.ts` |
+| | **Monitor chart**, and a CoinGecko-vs-Pyth price comparison. | `/monitor` |
+| `/derivatives` | Funding rates for SOL perpetuals across venues, shown next to your risk. | risk card on `/app` |
+
+The hourly history is cached for an hour and shared across server instances, so visitors don't wait on it. Hourly prices miss drops that recover within the hour, so the app says the real rate is likely a little higher.
+
+## How Solana is used
+
+| Piece | What it does on Solana |
+|---|---|
+| **Our Anchor program** (`programs/liqline`, `A6rdknGB7Xi6DyvtHJXkYttexem7JPturzeW5g82b8Dk` on devnet) | Creates each market on the PREDICT pm-AMM and owns it through a program address, so no person can settle it. Records a crash from a verified Pyth price inside the market's window. Settles YES or NO from that stored proof alone. Fees can only go to the admin. |
+| **PREDICT pm-AMM** | The prediction market and its pool. People buy YES (cover) or NO, cash out, and claim 1 USDC per winning share. Every trade dry-runs on the chain first and takes its minimum output from that answer. |
+| **Pyth** | The SOL/USD price that proves crashes and sets each strike, read straight from Pyth's on-chain price account. |
+| **Wallets** | Connect a browser wallet, or press "Try with a test wallet" for a new devnet wallet with 1,000 test USDC (PREDICT faucet) and 0.01 SOL for fees (our sponsor). |
+| **Keeper** | Opens the daily market, watches Pyth every 5 seconds and proves crashes, pulls its liquidity once a crash is proven, settles, and tops up rounding dust so every winner can claim. |
+| **Jupiter Perps** (mainnet, read-only) | Reads any wallet's SOL perp positions and Jupiter's own liquidation prices for the checkup and the risk card. |
+| **Proof page** | Every market, trade, touch and settlement is read back from the chain, with explorer links. |
 
 ## Built with
 
