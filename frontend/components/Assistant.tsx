@@ -4,8 +4,10 @@ import { friendlyError } from "@/lib/errors";
  * The assistant: a chat panel on every page. Ported from Rift's agent screen (co-pilot mode only).
  * It can move you around the app and fill in your position by itself. Anything that sends a
  * transaction shows up as a card with a button: nothing happens until you press it and sign.
+ * One exception, off by default: for the browser's test wallet (test money only), the person can let
+ * the assistant trade by itself, within a per-buy and per-day USDC limit they set. A real wallet always signs.
  */
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useConnection } from "@solana/wallet-adapter-react";
 import { PublicKey } from "@solana/web3.js";
@@ -17,7 +19,33 @@ import { usePosition } from "@/lib/position";
 import { useSigner } from "@/lib/wallet";
 import type { AgentAction, AgentConfig, AgentUiStep, ChatRequest, ChatResponse, Provider } from "@/lib/agent/types";
 
-type Line = { role: "user" | "agent" | "note"; text: string; actions?: AgentAction[]; model?: string };
+type Line = { role: "user" | "agent" | "note"; text: string; actions?: AgentAction[]; model?: string; auto?: boolean };
+
+/** Auto-trading for the test wallet: settings and today's spend, kept in this browser. */
+interface AutoSettings { on: boolean; maxPerTrade: number; maxPerDay: number }
+const AUTO_KEY = "liqline-autotrade", SPENT_KEY = "liqline-autotrade-spent";
+const today = () => new Date().toISOString().slice(0, 10);
+function useAutoTrade() {
+  const [settings, setSettings] = useState<AutoSettings>({ on: false, maxPerTrade: 5, maxPerDay: 25 });
+  const [spent, setSpent] = useState(0);
+  useEffect(() => {
+    try {
+      const s = JSON.parse(localStorage.getItem(AUTO_KEY) ?? "null") as AutoSettings | null;
+      if (s) setSettings(s);
+      const d = JSON.parse(localStorage.getItem(SPENT_KEY) ?? "null") as { day: string; usdc: number } | null;
+      if (d && d.day === today()) setSpent(d.usdc);
+    } catch { /* ignore bad storage */ }
+  }, []);
+  const save = (s: AutoSettings) => { setSettings(s); localStorage.setItem(AUTO_KEY, JSON.stringify(s)); };
+  const addSpend = useCallback((usdc: number) => setSpent((x) => {
+    const v = Math.round((x + usdc) * 100) / 100;
+    localStorage.setItem(SPENT_KEY, JSON.stringify({ day: today(), usdc: v }));
+    return v;
+  }), []);
+  const leftToday = Math.max(0, Math.round((settings.maxPerDay - spent) * 100) / 100);
+  return { settings, save, spent, leftToday, addSpend };
+}
+type Limits = { maxPerTrade: number; leftToday: number; addSpend(usdc: number): void };
 
 const SUGGESTIONS: Record<string, string[]> = {
   "/": ["What is Liqline?", "How does crash cover work?", "Is this real money?"],
@@ -39,6 +67,9 @@ export function Assistant() {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const end = useRef<HTMLDivElement>(null);
+  const auto = useAutoTrade();
+  const autoOn = auto.settings.on && signer.kind === "test";
+  const limits: Limits = { maxPerTrade: auto.settings.maxPerTrade, leftToday: auto.leftToday, addSpend: auto.addSpend };
 
   useEffect(() => {
     if (!open || config) return;
@@ -76,6 +107,7 @@ export function Assistant() {
           page: path,
           wallet: signer.publicKey?.toBase58(),
           walletKind: signer.kind ?? undefined,
+          autoTrade: autoOn ? { maxPerTrade: auto.settings.maxPerTrade, leftToday: auto.leftToday } : undefined,
           position: position ? { side: position.side, size: position.size, entry: position.entry, collateral: position.collateral, margin: position.margin, source: position.source, venueLiquidationPrice: position.venueLiquidationPrice } : undefined,
         },
       };
@@ -83,7 +115,7 @@ export function Assistant() {
       const data = (await res.json()) as ChatResponse & { error?: string };
       if (!res.ok) return setLines((l) => [...l, { role: "note", text: friendlyError(data.error ?? `Request failed (${res.status})`) }]);
       setHistory((h) => ({ ...h, [provider]: data.history }));
-      setLines((l) => [...l, { role: "agent", text: data.reply, actions: data.actions, model: data.model }]);
+      setLines((l) => [...l, { role: "agent", text: data.reply, actions: data.actions, model: data.model, auto: autoOn }]);
       applyUi(data.ui);
     } catch {
       setLines((l) => [...l, { role: "note", text: "Couldn't reach the assistant. Check your connection and try again." }]);
@@ -112,7 +144,7 @@ export function Assistant() {
           <div className="flex items-center justify-between gap-2 border-b-2 border-ink bg-mint px-4 py-3">
             <div>
               <p className="font-display text-lg font-extrabold">Liqline assistant</p>
-              <p className="text-[11px]">Helps you find your way and understand your risk. It only suggests: you sign every action.</p>
+              <p className="text-[11px]">{autoOn ? "Trading for your test wallet within your limits. Turn it off below." : "Helps you find your way and understand your risk. It only suggests: you sign every action."}</p>
             </div>
             <div className="flex shrink-0 gap-1">
               {lines.length > 0 && <button className="btn-ghost px-2 py-1 text-xs" onClick={reset}>New chat</button>}
@@ -132,6 +164,27 @@ export function Assistant() {
             </div>
           )}
 
+          {signer.kind === "test" && (
+            <div className="space-y-1 border-b-2 border-ink/10 px-4 py-2 text-xs">
+              <label className="flex items-center gap-2 font-semibold">
+                <input type="checkbox" checked={auto.settings.on} onChange={(e) => auto.save({ ...auto.settings, on: e.target.checked })} />
+                Let the assistant trade for this test wallet
+              </label>
+              {auto.settings.on && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="flex items-center gap-1">Max per buy
+                    <input className="input w-16 px-1 py-0.5 text-xs" inputMode="decimal" value={auto.settings.maxPerTrade}
+                      onChange={(e) => auto.save({ ...auto.settings, maxPerTrade: Math.max(0, Number(e.target.value) || 0) })} /> USDC</label>
+                  <label className="flex items-center gap-1">per day
+                    <input className="input w-16 px-1 py-0.5 text-xs" inputMode="decimal" value={auto.settings.maxPerDay}
+                      onChange={(e) => auto.save({ ...auto.settings, maxPerDay: Math.max(0, Number(e.target.value) || 0) })} /> USDC</label>
+                  <span className="text-muted">· {auto.leftToday} left today</span>
+                </div>
+              )}
+              <p className="text-faint">Test money only. With a real wallet you always sign each trade yourself.</p>
+            </div>
+          )}
+
           <div className="min-h-[14rem] flex-1 space-y-3 overflow-y-auto bg-cream p-4 text-sm" aria-live="polite">
             {config && !ready && <p className="text-amber-dark">The assistant isn't set up on this server yet (it needs a Gemini or Claude API key).</p>}
             {lines.length === 0 && ready && (
@@ -145,7 +198,7 @@ export function Assistant() {
                 <p className="mt-3 text-[11px] text-faint">Messages go to an AI provider to answer. Not financial advice. Never share a seed phrase or private key. <a href="/privacy">Privacy</a></p>
               </div>
             )}
-            {lines.map((l, i) => <Message key={i} line={l} />)}
+            {lines.map((l, i) => <Message key={i} line={l} limits={limits} />)}
             {busy && <p className="text-xs text-muted" role="status">Reading live data…</p>}
             <div ref={end} />
           </div>
@@ -161,7 +214,7 @@ export function Assistant() {
   );
 }
 
-function Message({ line }: { line: Line }) {
+function Message({ line, limits }: { line: Line; limits: Limits }) {
   if (line.role === "note") return <p className="text-xs text-amber-dark">{line.text}</p>;
   const mine = line.role === "user";
   return (
@@ -169,7 +222,7 @@ function Message({ line }: { line: Line }) {
       <div className={`max-w-[92%] ${mine ? "rounded-lg border-2 border-ink bg-white px-3 py-2" : ""}`}>
         {!mine && <p className="label mb-1 text-mint-dark">Assistant{line.model ? ` · ${line.model}` : ""}</p>}
         <div className="leading-relaxed [overflow-wrap:anywhere]">{mine ? line.text : <Markdown text={line.text} />}</div>
-        {line.actions?.map((a) => <ActionCard key={a.id} action={a} />)}
+        {line.actions?.map((a) => <ActionCard key={a.id} action={a} auto={!!line.auto} limits={limits} />)}
       </div>
     </div>
   );
@@ -177,13 +230,18 @@ function Message({ line }: { line: Line }) {
 
 const LABEL: Record<AgentAction["kind"], string> = { buy_cover: "Buy cover", cash_out: "Cash out", prove_crash: "Prove the crash", settle: "Settle", claim: "Claim" };
 
-/** A proposed transaction. Re-quotes from the chain at the moment you press it, then asks your wallet to sign. */
-function ActionCard({ action }: { action: AgentAction }) {
+/**
+ * A proposed transaction. Re-quotes from the chain at the moment it runs, then signs.
+ * With auto on (test wallet only) it runs by itself once, and a buy over the limits waits for a press instead.
+ */
+function ActionCard({ action, auto, limits }: { action: AgentAction; auto: boolean; limits: Limits }) {
   const { connection } = useConnection();
-  const { liqline } = useSigner();
-  const [state, setState] = useState<{ status: "idle" | "busy" | "done" | "failed"; text?: string; sig?: string }>({ status: "idle" });
+  const { liqline, kind } = useSigner();
+  const [state, setState] = useState<{ status: "idle" | "busy" | "done" | "failed" | "held"; text?: string; sig?: string; by?: "assistant" | "you" }>({ status: "idle" });
+  const started = useRef(false);
+  const autoRun = auto && kind === "test";
 
-  const run = async () => {
+  const run = async (byAssistant: boolean) => {
     if (!liqline) return;
     setState({ status: "busy" });
     try {
@@ -195,7 +253,13 @@ function ActionCard({ action }: { action: AgentAction }) {
         if (action.kind === "buy_cover") {
           const usdcIn = usdcForShares(account, "yes", Math.ceil((action.shares ?? 0) * 1e6));
           if (usdcIn === null) throw new Error("the pool is too small for that many shares now");
+          const cost = usdcIn / 1e6;
+          if (byAssistant && (cost > limits.maxPerTrade || cost > limits.leftToday)) {
+            setState({ status: "held", text: `This buy costs about ${cost.toFixed(2)} USDC, over your limit (${limits.maxPerTrade} per buy, ${limits.leftToday} left today). Press to buy anyway.` });
+            return;
+          }
           sig = await liqline.swap(market, "usdcToYes", usdcIn);
+          if (byAssistant) limits.addSpend(cost);
         } else {
           const ata = getAssociatedTokenAddressSync(liqline.pm.yesMint(market), liqline.provider.wallet.publicKey);
           const yes = Number((await connection.getTokenAccountBalance(ata)).value.amount);
@@ -205,19 +269,30 @@ function ActionCard({ action }: { action: AgentAction }) {
       } else if (action.kind === "prove_crash") sig = await liqline.recordTouch(market);
       else if (action.kind === "settle") sig = await liqline.resolve(market);
       else sig = await liqline.pm.send.claimWinnings(market);
-      setState({ status: "done", text: "Confirmed", sig });
+      setState({ status: "done", text: "Confirmed", sig, by: byAssistant ? "assistant" : "you" });
     } catch (e) {
       setState({ status: "failed", text: friendlyError(e) });
     }
   };
 
+  // Auto mode: run once, as soon as the card appears.
+  useEffect(() => {
+    if (!autoRun || started.current || !liqline) return;
+    started.current = true;
+    void run(true);
+  }); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const heading = state.status === "done" ? (state.by === "assistant" ? "Done by the assistant" : "Done")
+    : state.status === "busy" && autoRun ? "The assistant is doing this…"
+    : state.status === "held" ? "Waiting for you"
+    : autoRun ? "Assistant action" : "Proposed · needs your signature";
   return (
     <div className="mt-2 rounded-lg border-2 border-ink bg-white p-3 shadow-[3px_3px_0_0_#000]">
-      <p className="label">{state.status === "done" ? "Done" : "Proposed · needs your signature"}</p>
+      <p className="label">{heading}</p>
       <p className="mt-1">{action.summary}</p>
-      {state.status !== "done" && (
-        <button className="btn mt-2" onClick={() => void run()} disabled={!liqline || state.status === "busy"}>
-          {state.status === "busy" ? "Waiting for signature…" : `${LABEL[action.kind]}: review and sign`}
+      {state.status !== "done" && !(autoRun && state.status === "busy") && (
+        <button className="btn mt-2" onClick={() => void run(false)} disabled={!liqline || state.status === "busy"}>
+          {state.status === "busy" ? "Waiting for signature…" : state.status === "held" ? `${LABEL[action.kind]} anyway` : state.status === "failed" && autoRun ? `Try ${LABEL[action.kind].toLowerCase()} again` : `${LABEL[action.kind]}: review and sign`}
         </button>
       )}
       {!liqline && <p className="mt-1 text-xs text-amber-dark">Connect a wallet or start a test wallet first.</p>}

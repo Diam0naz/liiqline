@@ -57,6 +57,10 @@ export async function POST(req: Request) {
   if (typeof message !== "string" || !message.trim() || message.length > MAX_MESSAGE) return fail(400, `Messages must be 1-${MAX_MESSAGE} characters.`);
   if (body.history !== undefined && !Array.isArray(body.history)) return fail(400, "Bad history.");
   if (!context || typeof context.page !== "string") return fail(400, "Missing context.");
+  if (context.autoTrade !== undefined) {
+    const t = context.autoTrade;
+    if (context.walletKind !== "test" || !t || !(t.maxPerTrade >= 0 && t.maxPerTrade <= 1000) || !(t.leftToday >= 0 && t.leftToday <= 10000)) return fail(400, "Auto-trading is only for test wallets, with limits.");
+  }
   if (context.wallet) {
     try { new PublicKey(context.wallet); } catch { return fail(400, "Bad wallet address."); }
   }

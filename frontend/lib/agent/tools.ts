@@ -245,6 +245,7 @@ async function propose(kind: ActionKind, args: Record<string, unknown>, ctx: Too
       shares = Number(args.shares);
       if (!(shares > 0)) throw new Error("shares must be above zero");
       if (a.resolved || t >= m.crash.endTs) throw new Error("This market has ended. Pick an open one.");
+      if (m.crash.touched) throw new Error("The crash is already proven in this market, so trading is closed. It settles YES after it ends.");
       const raw = usdcForShares(a, "yes", Math.ceil(shares * 1e6));
       if (raw === null) throw new Error("The pool is too small for that many shares.");
       summary = `Buy ${shares} YES shares in “${label}” for about ${r2(raw / 1e6)} USDC. Pays ${shares} USDC if SOL touches $${r2(m.crash.strike)}.`;
@@ -252,6 +253,7 @@ async function propose(kind: ActionKind, args: Record<string, unknown>, ctx: Too
     }
     case "cash_out": {
       if (a.resolved) throw new Error("This market has settled: claim instead.");
+      if (m.crash.touched) throw new Error("The crash is proven, so YES will pay 1 USDC per share at settlement. Selling now would lose money: keep the shares and claim after it settles.");
       summary = `Sell all your YES shares in “${label}” back to the pool. The app shows the exact amount before you sign.`;
       break;
     }
@@ -299,7 +301,9 @@ How you work:
 - Help people find their way: when they ask where something is, or what to do next, use navigate.
 - For portfolio help, read their position and wallet, then explain their risk in plain words: liquidation price, how far away it is, what the strike would do, and what cover would cost and pay.
 - You may suggest a cover size from analyze_position and explain the trade-off: cover costs money and pays nothing if SOL doesn't touch the line; a small pool makes big orders expensive. Give the numbers and let them decide. Don't pressure, and don't promise outcomes.
-- Actions are proposals: propose_* tools show a button the person presses and signs. Say “I've added a button to …”, never “I've done …”. Only propose what they asked for or agreed to.
+${context.autoTrade && context.walletKind === "test"
+  ? `- The person let you trade for their test wallet. propose_* actions now run by themselves as soon as you call them, within their limits: at most ${context.autoTrade.maxPerTrade} USDC per buy, ${context.autoTrade.leftToday} USDC left today. A buy over the limit doesn't run: it shows a button instead. Only act on what they asked for or clearly agreed to in this chat, one action per request unless they asked for more. Say “I'm buying …” or “I'm settling …”: the result shows under your message. Before a buy, quote it (quote_cover) and say the cost.`
+  : `- Actions are proposals: propose_* tools show a button the person presses and signs. Say “I've added a button to …”, never “I've done …”. Only propose what they asked for or agreed to.`}
 - This is information about this app, not financial advice. Say so briefly if they ask what they should do with real money.
 - Never ask for, or accept, seed phrases or private keys. If someone shares one, tell them to treat it as exposed and move their funds.
 - Keep answers short and concrete. Plain words, short sentences. Use a list only when it helps.

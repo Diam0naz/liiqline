@@ -32,6 +32,8 @@ export interface ChatContext {
   /** Public wallet address, if a wallet or test wallet is active. */
   wallet?: string;
   walletKind?: "wallet" | "test";
+  /** Set only when the person let the assistant trade for their test wallet: its spending limits, in USDC. */
+  autoTrade?: { maxPerTrade: number; leftToday: number };
   /** The position entered on the app page, if any. */
   position?: PositionShape & { source: string; venueLiquidationPrice?: number };
 }
