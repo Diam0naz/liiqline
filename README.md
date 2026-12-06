@@ -13,7 +13,7 @@ Status: **working on Solana devnet** with test money. Not on mainnet yet.
 | Landing page | Explains Liqline, with live numbers from the chain and CoinGecko | `/` |
 | App | Load a position from Jupiter Perps or type it in, see your liquidation risk, buy cover, cash out, prove a crash, settle, claim | `/app` |
 | Step-by-step guide | Shows where you are and what to do next. Steps 2 (risk) and 3 (cover) open once you enter a position. | top of `/app` |
-| Assistant | A chat panel on every page. It moves you around the app, reads your position and wallet, explains your risk and suggests a cover size. Anything that sends a transaction is a button you press and sign. | bottom right |
+| Assistant | A chat panel on every page. It moves you around the app, reads your position and wallet, explains your risk and suggests a cover size. Anything that sends a transaction is a button you press and sign. With a test wallet you can switch on "Let the assistant trade": it then buys, cashes out, proves, settles and claims by itself, within a per-buy and per-day USDC limit you set. A real wallet always signs each trade. | bottom right |
 | Monitor | Live dashboard: Pyth vs CoinGecko price, every market, keeper and sponsor wallets, alerts | `/monitor` |
 | Analytics | Usage over time from public transactions: trades, wallets, volume, fees, how markets ended, opening odds vs results. No visitor tracking. | `/analytics` |
 | Proof | Every market, trade and test transaction, with links to check on-chain | `/proof` |
@@ -26,6 +26,7 @@ Status: **working on Solana devnet** with test money. Not on mainnet yet.
 
 ### Checked on devnet
 
+- **Trading stops after a crash** (5 Dec 2026). The daily market was touched and its YES still sold at 0.5%: 1 USDC bought 12.43 YES, each certain to pay 1 USDC. The keeper's watcher pulled its liquidity, and the same buy is now refused ("insufficient liquidity").
 - **Claim after settle, both outcomes** (4 Dec 2026). In a real browser, a new test wallet bought YES in two 6-minute test markets: one with the strike above the live price (YES wins), one far below (NO wins). The keeper's watcher proved the crash on its own, 28 seconds after the market opened. The wallet settled both markets and claimed $2.00 from the YES market (USDC went from $999.48 to $1,001.48). The NO market showed "nothing to claim" and no Claim button.
 - **Cash out from a pool pushed to 100%** (4 Dec 2026). A 49.49-share buy pushed a 10 USDC pool's YES price to 100%. Our local pool quote was then about 47% too high, so cash-out failed with "slippage exceeded". Every buy and cash-out now dry-runs the trade on the chain first and takes its minimum from the program's own answer. The same cash-out then went through for $26.43.
 - **A wallet's first trade in a market** (4 Dec 2026). The dry run now creates the wallet's USDC, YES and NO token accounts, as the real trade does, so a first buy no longer fails.
@@ -48,7 +49,8 @@ Only the admin wallet. Our program refuses anyone else, on purpose: it keeps eve
 1. **Price the risk.** From your position we work out your liquidation price and how far SOL is from it. If you load from Jupiter Perps, we use Jupiter's own liquidation price.
 2. **Open a market.** Each day the keeper opens a 24-hour market on the [PREDICT pm-AMM](https://predict-pm-amm.dev/). Its strike is 5% below the live Pyth price. It starts at how often SOL fell 5% within a day over the last year: about 1 day in 10 (Data by CoinGecko).
 3. **Prove a crash.** If SOL touches the strike, anyone can send a signed Pyth price to our program. The program checks the price account, the time window and the strike, then marks the market as touched.
-4. **Settle.** Five minutes after the market ends, anyone can settle it: YES if a touch was proven, NO if not. Winners claim 1 USDC per share.
+4. **Stop trading.** The pool can only settle after its end time, and until then it would keep selling YES, now certain to win, at the old price. So as soon as a market is touched, the keeper takes its liquidity out of the pool, and every trade is refused from then on. People holding YES or NO are not affected: each pair stays backed by 1 USDC in the market's vault. The app also hides buying and cashing out once a crash is proven.
+5. **Settle.** Five minutes after the market ends, anyone can settle it: YES if a touch was proven, NO if not. Winners claim 1 USDC per share.
 
 ## Built with
 
@@ -109,6 +111,7 @@ pnpm gate                                                  # create â†’ trade â†
 
 ## Limits we know about
 
+- **Trading stops only while the keeper runs.** The pool program allows settling only after a market's end time, so we can't settle the moment a crash is proven. Instead the keeper pulls its liquidity. If the keeper is down when a crash is proven, the pool keeps selling YES at the old price until the keeper's next run.
 - **The watcher has short gaps.** The GitHub workflow is scheduled every 15 minutes, runs one at a time, and checks Pyth every 5 seconds for about 50 minutes. When one run ends, the next waiting run starts, but it needs about a minute to install, and GitHub sometimes skips scheduled runs. A quick drop during a gap can go unproven, and the market would then settle NO. Anyone can prove a touch, but someone has to be watching.
 - **Pools are small on devnet.** Each market starts with 10 test USDC, so large orders move the price a lot: a big buy can push it close to 100%, and cashing out right away then returns much less than was paid. The app warns you before you buy.
 - **Jupiter positions come from mainnet**, while our markets run on devnet for now.
