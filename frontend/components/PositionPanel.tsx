@@ -37,12 +37,12 @@ export function PositionPanel({ value, onChange, defaultWallet, mark }: { value:
     onChange({ ...p, source: "manual" });
   };
 
-  const loadJupiter = async () => {
+  const loadJupiter = async (address = wallet) => {
     setStatus("Loading from Jupiter Perps…");
     setFound(null);
     let res: Response, body: { positions?: JupiterPosition[]; error?: string; at?: number };
     try {
-      res = await fetch(`/api/jupiter?wallet=${encodeURIComponent(wallet.trim())}`);
+      res = await fetch(`/api/jupiter?wallet=${encodeURIComponent(address.trim())}`);
       body = (await res.json()) as typeof body;
     } catch (e) { return setStatus(friendlyError(e)); }
     if (!res.ok || !body.positions) return setStatus(friendlyError(body.error ?? "Couldn't load positions from Jupiter Perps"));
@@ -51,6 +51,12 @@ export function PositionPanel({ value, onChange, defaultWallet, mark }: { value:
     setFound(body.positions);
     if (body.positions.length === 1) pick(body.positions[0]!, body.at);
   };
+
+  // Arriving from the checkup page with ?wallet=…: load that wallet's positions once.
+  useEffect(() => {
+    const w = new URLSearchParams(window.location.search).get("wallet");
+    if (w) { setWallet(w); void loadJupiter(w); }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pick = (p: JupiterPosition, at?: number) =>
     onChange({ side: p.side, size: p.size, entry: p.entry, collateral: p.collateral, margin: Number(form.margin) / 100, source: "jupiter", venueLiquidationPrice: p.venueLiquidationPrice, venueMark: p.mark, loadedAt: at ?? Date.now() });
@@ -75,7 +81,7 @@ export function PositionPanel({ value, onChange, defaultWallet, mark }: { value:
         <p className="label">Load from Jupiter Perps (mainnet, read-only)</p>
         <div className="flex gap-2">
           <input className="input" placeholder="Wallet address" value={wallet} onChange={(e) => setWallet(e.target.value)} />
-          <button className="btn-ghost shrink-0" onClick={loadJupiter} disabled={!wallet.trim()}>Load</button>
+          <button className="btn-ghost shrink-0" onClick={() => void loadJupiter()} disabled={!wallet.trim()}>Load</button>
         </div>
         {found && found.length > 1 && (
           <div className="flex flex-wrap gap-2">

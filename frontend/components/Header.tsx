@@ -9,6 +9,7 @@ import { KEEPER_ADDRESS } from "@/lib/config";
 
 const NAV = [
   { href: "/app", label: "App" },
+  { href: "/checkup", label: "Checkup" },
   { href: "/monitor", label: "Monitor" },
   { href: "/analytics", label: "Analytics" },
   { href: "/proof", label: "Proof" },
