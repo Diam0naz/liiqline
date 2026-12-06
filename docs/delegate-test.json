@@ -1,0 +1,20 @@
+{
+ "at": "2026-12-06T04:12:14.909Z",
+ "cluster": "devnet",
+ "market": "EUHFWrN7dQU4SuVgbnQ8rizfVNUNR8VFtyDpDDu2ZsiG",
+ "owner": "Gkhy7NydAccVfNKyibgL7MTFp9XqpeGiSq4KUgzTTBz8",
+ "delegate": "EhiWPB8HFjckP38PKHH6De8eJgPCwgjHuqXLkaFr7TjS",
+ "verdict": "The pool's swap requires user_collateral to be owned by the signer (Anchor ConstraintRaw on user_collateral). An SPL delegate can't trade for another wallet.",
+ "results": [
+  {
+   "check": "1 approve",
+   "ok": true,
+   "detail": "delegate set, 1 USDC approved (5T5m624wa1b2nCzU7ddActAHiSMdqHkN13doiLx5LuLvWG5AqrSS4tM34GnBdWK1fYSagh7U7xRYhUj6hGKL7X8P)"
+  },
+  {
+   "check": "2 delegate buys for the owner",
+   "ok": false,
+   "detail": "Program log: AnchorError caused by account: user_collateral. Error Code: ConstraintRaw. Error Number: 2003. Error Message: A raw constraint was violated. | Program GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y failed: custom program error: 0x7d3"
+  }
+ ]
+}
