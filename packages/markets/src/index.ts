@@ -7,7 +7,7 @@ import { createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAd
 import { ComputeBudgetProgram, Connection, PublicKey, SystemProgram, SYSVAR_RENT_PUBKEY, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import { METAPLEX_PROGRAM_ID, PmAmmClient, type SwapDirection } from "@pm-amm/sdk";
 import idlJson from "./liqline.idl.json";
-import { CRASH_DISCRIMINATOR, SOL_USD_FEED, decodeCrash, decodePythPrice, toE8, type CrashMarket, type PythPrice } from "./pure";
+import { CRASH_DISCRIMINATOR, FEED_DISCRIMINATOR, SOL_USD_FEED, decodeCrash, decodeFeed, decodePythPrice, pushFeedAccount, toE8, type CrashMarket, type PythPrice } from "./pure";
 
 export const PM_AMM = new PublicKey("GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y");
 export const LIQLINE = new PublicKey("A6rdknGB7Xi6DyvtHJXkYttexem7JPturzeW5g82b8Dk");
@@ -26,6 +26,7 @@ export * from "./pure";
 
 export const authorityPda = () => PublicKey.findProgramAddressSync([Buffer.from("authority")], LIQLINE)[0];
 export const crashPda = (market: PublicKey) => PublicKey.findProgramAddressSync([Buffer.from("crash"), market.toBuffer()], LIQLINE)[0];
+export const feedPda = (market: PublicKey) => PublicKey.findProgramAddressSync([Buffer.from("feed"), market.toBuffer()], LIQLINE)[0];
 export const vaultPda = (owner: PublicKey) => PublicKey.findProgramAddressSync([Buffer.from("vault"), owner.toBuffer()], LIQLINE)[0];
 
 /** The assistant's rules for a cover vault. Amounts in raw USDC (6 decimals); the default key = assistant off. */
@@ -42,10 +43,25 @@ export async function readPythSol(conn: Connection): Promise<PythPrice> {
   return p;
 }
 
-/** Every market our program has created: one cheap call, filtered by account type. */
+/** Pyth's sponsored on-chain price for any feed. Throws if the account is missing or not fully verified. */
+export async function readPythFeed(conn: Connection, feed: string): Promise<PythPrice> {
+  const a = await conn.getAccountInfo(pushFeedAccount(feed));
+  if (!a) throw new Error(`Pyth has no on-chain price account for feed ${feed.slice(0, 8)} on this cluster`);
+  const p = decodePythPrice(a.data);
+  if (p.feed !== feed || !p.full) throw new Error("unexpected Pyth account contents");
+  return p;
+}
+
+const byType = (d: Buffer) => ({ filters: [{ memcmp: { offset: 0, bytes: d.toString("base64"), encoding: "base64" as const } }] });
+/** Every market our program has created, each with the Pyth feed it settles on: two cheap calls. */
 export async function listCrashMarkets(conn: Connection): Promise<CrashMarket[]> {
-  const accts = await conn.getProgramAccounts(LIQLINE, { filters: [{ memcmp: { offset: 0, bytes: CRASH_DISCRIMINATOR.toString("base64"), encoding: "base64" } }] });
-  return accts.map((a) => decodeCrash(a.pubkey, a.account.data)).sort((x, y) => x.startTs - y.startTs);
+  const [crashes, feeds] = await Promise.all([conn.getProgramAccounts(LIQLINE, byType(CRASH_DISCRIMINATOR)), conn.getProgramAccounts(LIQLINE, byType(FEED_DISCRIMINATOR))]);
+  const feedOf = new Map(feeds.map((f) => decodeFeed(f.account.data)).map((f) => [f.market.toBase58(), f.feed]));
+  return crashes.map((a) => decodeCrash(a.pubkey, a.account.data)).map((c) => ({ ...c, feed: feedOf.get(c.market.toBase58()) ?? c.feed })).sort((x, y) => x.startTs - y.startTs);
+}
+/** Only the SOL/USD markets: what the SOL perp pages and tools work with. */
+export async function listSolMarkets(conn: Connection): Promise<CrashMarket[]> {
+  return (await listCrashMarkets(conn)).filter((c) => c.feed === SOL_USD_FEED);
 }
 
 export class Liqline {
@@ -56,13 +72,19 @@ export class Liqline {
     this.pm = PmAmmClient.fromProvider(provider, PM_AMM, usdc);
   }
 
-  /** Create and seed in ONE transaction: a later first deposit breaks swaps (pm-AMM error 6015). */
-  async create(p: { marketId: number; endTs: number; name: string; startBps: number; strike: number; seedUsdc: number }): Promise<{ market: PublicKey; signature: string }> {
+  /**
+   * Create and seed in ONE transaction: a later first deposit breaks swaps (pm-AMM error 6015).
+   * With a feed other than SOL/USD the market settles on that Pyth feed, fixed for its life.
+   */
+  async create(p: { marketId: number; endTs: number; name: string; startBps: number; strike: number; seedUsdc: number; feed?: string }): Promise<{ market: PublicKey; signature: string }> {
     const payer = this.provider.wallet.publicKey;
     const market = this.pm.marketPda(p.marketId);
-    const signature = await this.program.methods
-      .createMarket!(new BN(p.marketId), new BN(p.endTs), p.name, p.startBps, new BN(toE8(p.strike).toString()))
+    const args = [new BN(p.marketId), new BN(p.endTs), p.name, p.startBps, new BN(toE8(p.strike).toString())] as const;
+    const onFeed = p.feed !== undefined && p.feed !== SOL_USD_FEED;
+    const method = onFeed ? this.program.methods.createFeedMarket!(...args, [...Buffer.from(p.feed!, "hex")]) : this.program.methods.createMarket!(...args);
+    const signature = await method
       .accountsPartial({
+        ...(onFeed ? { feed: feedPda(market) } : {}),
         payer, crash: crashPda(market), authority: authorityPda(), market, collateralMint: this.usdc,
         yesMint: this.pm.yesMint(market), noMint: this.pm.noMint(market), vault: this.pm.marketVault(market),
         yesMetadata: this.pm.metadataPda(this.pm.yesMint(market)), noMetadata: this.pm.metadataPda(this.pm.noMint(market)),
@@ -75,8 +97,9 @@ export class Liqline {
     return { market, signature };
   }
 
-  recordTouch(market: PublicKey): Promise<string> {
-    return this.program.methods.recordTouch!().accountsPartial({ crash: crashPda(market), priceUpdate: PYTH_SOL_USD }).rpc();
+  /** Prove a touch with a Pyth price account: by default the sponsored on-chain account for the market's feed. */
+  recordTouch(market: PublicKey, feed: string = SOL_USD_FEED, priceUpdate: PublicKey = pushFeedAccount(feed)): Promise<string> {
+    return this.program.methods.recordTouch!().accountsPartial({ crash: crashPda(market), priceUpdate, feed: feedPda(market) }).rpc();
   }
 
   /** Send the program's collected fees to the admin's USDC account (the program refuses any other). */

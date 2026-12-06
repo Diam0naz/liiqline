@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PublicKey } from "@solana/web3.js";
-import { dailyMarketId, decodeCrash, decodePythPrice, marketName, toE8, SOL_USD_FEED } from "../src/pure";
+import { FEED_ASSETS, assetOfFeed, dailyMarketId, decodeCrash, decodeFeed, decodePythPrice, marketName, pushFeedAccount, toE8, SOL_USD_FEED } from "../src/pure";
 
 describe("helpers", () => {
   it("daily id", () => expect(dailyMarketId(new Date(Date.UTC(2026, 11, 5, 14)), 5)).toBe(2026120505));
@@ -31,4 +31,33 @@ describe("decoders", () => {
     expect(decodeCrash(PublicKey.default, d).market.equals(m)).toBe(true);
   });
   it("refuses other accounts", () => expect(() => decodeCrash(PublicKey.default, Buffer.alloc(97))).toThrow());
+  it("MarketFeed", () => {
+    const d = Buffer.alloc(72), m = PublicKey.unique(), feed = FEED_ASSETS[3]!.feed;
+    Buffer.from([211, 226, 207, 240, 105, 205, 231, 229]).copy(d, 0);
+    m.toBuffer().copy(d, 8); Buffer.from(feed, "hex").copy(d, 40);
+    expect(decodeFeed(d).feed).toBe(feed);
+    expect(decodeFeed(d).market.equals(m)).toBe(true);
+    expect(() => decodeFeed(Buffer.alloc(72))).toThrow();
+  });
+});
+
+describe("feed registry", () => {
+  it("ids are unique 32-byte hex", () => {
+    const ids = FEED_ASSETS.map((a) => a.feed);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const id of ids) expect(id).toMatch(/^[0-9a-f]{64}$/);
+  });
+  it("SOL first, unknown feeds labelled", () => {
+    expect(assetOfFeed(SOL_USD_FEED).symbol).toBe("SOL");
+    expect(assetOfFeed("ab".repeat(32)).coingecko).toBe("");
+  });
+  it("push accounts match Pyth's known addresses", () => {
+    expect(pushFeedAccount(SOL_USD_FEED).toBase58()).toBe("7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE");
+    expect(pushFeedAccount(FEED_ASSETS[1]!.feed).toBase58()).toBe("4cSM2e6rvbGQUFiJbqytoVMi5GgghSMr8LwVrT9VPSPo");
+  });
+  it("stock names fit", () => {
+    const n = marketName(5, 174.97, 166.22, Date.UTC(2026, 11, 5, 14), "GOOGLx");
+    expect(n).toBe("GOOGLx -5% to $166.22 by 12-05 14:00 UTC (from $174.97)");
+    expect(Buffer.byteLength(n)).toBeLessThanOrEqual(64);
+  });
 });
