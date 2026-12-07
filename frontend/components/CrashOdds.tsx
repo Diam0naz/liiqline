@@ -40,7 +40,7 @@ export function CrashOdds() {
   return (
     <section className="card space-y-3" aria-labelledby="odds-title">
       <h2 id="odds-title" className="text-2xl">Crash odds for crypto and stocks</h2>
-      <p className="text-sm text-muted">How often did an asset fall this far, this fast, over the last year? From CoinGecko&apos;s hourly prices for crypto and for tokenized stocks on Solana. Information only: Liqline&apos;s cover markets are SOL-only for now.</p>
+      <p className="text-sm text-muted">How often did an asset fall this far, this fast, over the last year? From CoinGecko&apos;s hourly prices for crypto and for tokenized stocks on Solana. Information only: Liqline&apos;s cover markets run on SOL and BTC for now.</p>
       <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); void run(); }}>
         <label className="flex flex-col gap-1 text-sm font-semibold">Asset
           <select className="input min-w-[14rem]" value={asset} onChange={(e) => setAsset(e.target.value)} disabled={!assets}>

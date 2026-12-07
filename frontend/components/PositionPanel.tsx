@@ -40,14 +40,15 @@ export function PositionPanel({ value, onChange, defaultWallet, mark }: { value:
   const loadJupiter = async (address = wallet) => {
     setStatus("Loading from Jupiter Perps…");
     setFound(null);
-    let res: Response, body: { positions?: JupiterPosition[]; error?: string; at?: number };
+    let res: Response, body: { positions?: JupiterPosition[]; others?: string[]; error?: string; at?: number };
     try {
       res = await fetch(`/api/jupiter?wallet=${encodeURIComponent(address.trim())}`);
       body = (await res.json()) as typeof body;
     } catch (e) { return setStatus(friendlyError(e)); }
     if (!res.ok || !body.positions) return setStatus(friendlyError(body.error ?? "Couldn't load positions from Jupiter Perps"));
-    if (body.positions.length === 0) return setStatus("No open SOL positions on Jupiter Perps for this wallet.");
-    setStatus(null);
+    const others = body.others?.length ? ` It also has ${body.others.length} ${[...new Set(body.others)].join(" and ")} position${body.others.length > 1 ? "s" : ""}: see them on the checkup page.` : "";
+    if (body.positions.length === 0) return setStatus(`No open SOL positions on Jupiter Perps for this wallet.${others}`);
+    setStatus(others ? others.trim().replace(/^It/, "This wallet") : null);
     setFound(body.positions);
     if (body.positions.length === 1) pick(body.positions[0]!, body.at);
   };

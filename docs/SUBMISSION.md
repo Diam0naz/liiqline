@@ -17,7 +17,7 @@ HOW COINGECKO DATA IS USED
 CoinGecko answers the trader's real question: how likely is this, and is the cover fairly priced? (Data by CoinGecko API.)
 - Opening odds: each market opens at how often SOL fell that far within a day over the last year of hourly prices.
 - Value check: on every open market, the YES price is compared with how often the asset fell that far in the hours left, with a 95% range, and called cheap, fair or expensive.
-- Position checkup: paste any wallet address. Liqline reads its SOL perp positions on Jupiter Perps, shows how far SOL can fall before liquidation, how often it has fallen that far in a day, and which cover would pay first, sized to the position.
+- Position checkup: paste any wallet address. Liqline reads its SOL, BTC and ETH perp positions on Jupiter Perps, shows how far each can fall before liquidation, how often it has fallen that far in a day, and which cover on the same asset would pay first, sized to the position.
 - Crash odds for any asset: SOL, BTC, ETH and 25 tokenized stocks (NVDAx, TSLAx, SPYx and more), any fall and any window from 1 hour to 1 week.
 - Settlement safety: before settling a market NO, the keeper checks CoinGecko's prices for the window. If they reached the line but no crash was proven, it refuses to settle and raises an alert. This check caught a test market whose strike was set from a stale price.
 - Funding rates for SOL perps from CoinGecko derivatives data.

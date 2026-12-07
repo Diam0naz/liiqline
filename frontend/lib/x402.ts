@@ -45,5 +45,5 @@ export const CATALOG = [
   { path: "/api/paid/markets", cents: 1, query: "none",
     returns: "Every open Liqline crash market (SOL, BTC, tokenized stocks…) with its YES price, the fall needed, and a value check against that asset's history: cheap, fair or expensive." },
   { path: "/api/paid/checkup", cents: 2, query: "wallet (a Solana address)",
-    returns: "The wallet's SOL perp positions on Jupiter Perps: liquidation price, room before liquidation, how often SOL fell that far in a day, and the cover that would pay first." },
+    returns: "The wallet's SOL, BTC and ETH perp positions on Jupiter Perps: liquidation price, room before liquidation, how often that asset fell that far in a day, and the cover on the same asset that would pay first." },
 ];

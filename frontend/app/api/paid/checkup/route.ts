@@ -1,4 +1,4 @@
-/** Paid (x402): position checkup for any wallet's SOL perps on Jupiter Perps. */
+/** Paid (x402): position checkup for any wallet's SOL, BTC and ETH perps on Jupiter Perps. */
 import { NextResponse, type NextRequest } from "next/server";
 import { withX402 } from "@x402/next";
 import { checkup } from "@/lib/checkup";
@@ -16,7 +16,7 @@ async function handler(req: NextRequest): Promise<NextResponse<unknown>> {
   }
 }
 
-export const GET = withX402(handler, priced(2, "Liqline position checkup: a wallet's SOL perp positions on Jupiter Perps, with liquidation price, room before liquidation, how often SOL fell that far in a day, and the crash cover that would pay first.", {
+export const GET = withX402(handler, priced(2, "Liqline position checkup: a wallet's SOL, BTC and ETH perp positions on Jupiter Perps, with liquidation price, room before liquidation, how often that asset fell that far in a day, and the crash cover on the same asset that would pay first.", {
   input: { wallet: "3u4UWHcbdFVCJtNyRpb8gvkLbrvrq8iGJPvBhvZxvMUD" },
   inputSchema: { properties: { wallet: { type: "string", description: "Solana address" } }, required: ["wallet"] },
   output: { example: { positions: [{ side: "long", liquidationPrice: 41.2, room: 0.29, dayOdds: { freq: 0.004 } }] } },
