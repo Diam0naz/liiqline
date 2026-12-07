@@ -39,7 +39,7 @@ TESTED ON DEVNET, WITH RECORDS IN THE REPO
 - Cover vault: 10 checks, including refusals of over-limit buys, a stranger's buy and the assistant withdrawing.
 - Winnings claimed into a vault and withdrawn by the owner.
 - Markets on other feeds: 9 checks, including a SOL price refused on a BTC market and a stale stock price refused.
-- Paid API: 7 checks, each price charged exactly on-chain, and a bad request charged nothing.
+- Paid API on the live site: 7 checks, each price charged exactly on-chain, and a bad request charged nothing.
 - Unit tests for the risk math, data clients and market helpers.
 
 RELIABILITY
