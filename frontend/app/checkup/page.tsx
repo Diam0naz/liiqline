@@ -80,9 +80,7 @@ export default function Checkup() {
                 {p.cover && (
                   <p className="mt-2 flex flex-wrap items-center gap-2">
                     <span className={`tag ${VERDICT_STYLE[p.cover.value.verdict]}`}>Price {p.cover.value.verdict}</span>
-                    {p.asset === "SOL"
-                      ? <Link className="btn-ghost" href={`/app?wallet=${encodeURIComponent(result.wallet)}#cover`}>Get cover on the app page</Link>
-                      : <Link className="btn-ghost" href={p.coverPage}>Get {p.asset} cover on the Markets page</Link>}
+                    <Link className="btn-ghost" href={`/app?asset=${p.asset}&wallet=${encodeURIComponent(result.wallet)}#cover`}>Get {p.asset} cover on the app page</Link>
                   </p>
                 )}
               </div>

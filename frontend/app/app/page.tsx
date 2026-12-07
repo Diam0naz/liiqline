@@ -1,6 +1,9 @@
 "use client";
 import { friendlyError } from "@/lib/errors";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { PERP_ASSETS, type PerpAsset } from "@liqline/data";
+import { FEED_ASSETS } from "@liqline/markets";
+import { pickMark } from "@/lib/mark";
 import { PositionPanel } from "@/components/PositionPanel";
 import { RiskCard, type FundingData } from "@/components/RiskCard";
 import { Shield, type TouchHistory } from "@/components/Shield";
@@ -13,14 +16,20 @@ import { usePosition } from "@/lib/position";
 import { FAUCET, IS_DEVNET } from "@/lib/config";
 import { useConnection } from "@solana/wallet-adapter-react";
 
-interface MarketData { at: number; touch: Record<string, TouchHistory>; funding: FundingData; error?: string }
+interface MarketData { at: number; to: number; asset: PerpAsset; lastPrice: number | null; touch: Record<string, TouchHistory>; funding: FundingData; error?: string }
+const feedOf = (a: PerpAsset) => FEED_ASSETS.find((f) => f.symbol === a)!.feed;
 
 export default function Home() {
   const signer = useSigner();
-  const { data, error, reload } = useMarkets(signer.publicKey);
+  const { asset, setAsset, position, setPosition } = usePosition();
+  // Arriving with ?asset=BTC (from the checkup page, say): start on that asset.
+  useEffect(() => {
+    const a = new URLSearchParams(window.location.search).get("asset")?.toUpperCase();
+    if (a && (PERP_ASSETS as readonly string[]).includes(a)) setAsset(a as PerpAsset);
+  }, [setAsset]);
+  const { data, error, reload } = useMarkets(signer.publicKey, asset === "SOL" ? "sol" : feedOf(asset));
   const burner = useBurner();
   useEffect(() => { if (burner.status === "ready") void reload(); }, [burner.status, reload]);
-  const { position, setPosition } = usePosition();
   // Markets claimed in this visit keep their card, so "Claim: confirmed" stays on screen after the shares are gone.
   const [claimed, setClaimed] = useState<string[]>([]);
   const holds = !!data?.markets.some((m) => m.yes > 0 || m.no > 0) || claimed.length > 0;
@@ -54,17 +63,32 @@ export default function Home() {
   }
 
   useEffect(() => {
-    fetch("/api/market-data").then(async (r) => {
+    let live = true;
+    setMd(null); setMdError(null);
+    fetch(`/api/market-data?asset=${asset}`).then(async (r) => {
       const body = (await r.json()) as MarketData;
+      if (!live) return;
       if (!r.ok) setMdError(friendlyError(body.error ?? "CoinGecko data unavailable")); else setMd(body);
-    }).catch(() => setMdError("CoinGecko data unavailable"));
-  }, []);
+    }).catch(() => { if (live) setMdError("CoinGecko data unavailable"); });
+    return () => { live = false; };
+  }, [asset]);
+
+  // The price risk and cover sizing use: Pyth when fresh, else a labelled fallback (lib/mark.ts).
+  const mark = useMemo(() => pickMark(asset, data?.pyth ?? null, Math.floor((data?.loadedAt ?? Date.now()) / 1000),
+    position?.source === "jupiter" && position.venueMark ? { price: position.venueMark, at: position.loadedAt ?? Date.now() } : undefined,
+    md?.lastPrice ? { price: md.lastPrice, at: md.to } : undefined), [asset, data, position, md]);
 
   return (
     <>
       <section className="space-y-2">
-        <h1 className="text-3xl sm:text-4xl">Your SOL perp, and cover for a crash</h1>
-        <p className="max-w-2xl text-muted">Check how close you are to liquidation, then buy cover that pays if SOL drops 5% within a day.</p>
+        <h1 className="text-3xl sm:text-4xl">Your {asset} perp, and cover for a crash</h1>
+        <p className="max-w-2xl text-muted">Check how close you are to liquidation, then buy cover that pays if {asset} drops 5% within a day.</p>
+        <div className="flex flex-wrap gap-2 pt-1" role="group" aria-label="Perp asset">
+          {PERP_ASSETS.map((a) => (
+            <button key={a} type="button" aria-pressed={a === asset} onClick={() => setAsset(a)}
+              className={a === asset ? "btn" : "btn-ghost"}>{a}</button>
+          ))}
+        </div>
       </section>
 
       <Guide hasWallet={!!signer.publicKey} hasPosition={!!position}
@@ -86,12 +110,12 @@ export default function Home() {
       {mdError && <p className="text-sm text-amber-dark">{mdError}</p>}
 
       <div id="wallet" />
-      <div id="position" className="scroll-mt-6"><PositionPanel value={position} onChange={setPosition} defaultWallet={signer.kind === "wallet" ? signer.publicKey?.toBase58() : undefined} mark={data?.pyth.price} /></div>
+      <div id="position" className="scroll-mt-6"><PositionPanel asset={asset} value={position} onChange={setPosition} defaultWallet={signer.kind === "wallet" ? signer.publicKey?.toBase58() : undefined} mark={mark?.price} /></div>
       {!position && <p className="text-sm text-muted">Steps 2 (your risk) and 3 (cover) open once you enter a position above.</p>}
-      <div id="risk" className="scroll-mt-6">{position && data && <RiskCard p={position} pyth={data.pyth} funding={md?.funding ?? null} fundingAt={md?.at} />}</div>
+      <div id="risk" className="scroll-mt-6">{position && mark && <RiskCard p={position} asset={asset} mark={mark} funding={md?.funding ?? null} fundingAt={md?.at} />}</div>
       {/* Step 3 appears once there's a position to cover. If you already hold shares, it shows anyway so you can cash out or claim. */}
       {data && (position || holds) ? (
-        <div id="cover" className="scroll-mt-6"><Shield title={position ? "3. Cover a crash" : "Your cover"} markets={data.markets} pyth={data.pyth} position={position} history={md?.touch ?? null} historyAt={md?.at} liqline={signer.liqline} usdcBalance={data.usdc} onDone={() => void reload()} claimed={claimed} onClaimed={(k) => setClaimed((c) => (c.includes(k) ? c : [...c, k]))} /></div>
+        <div id="cover" className="scroll-mt-6"><Shield title={position ? "3. Cover a crash" : "Your cover"} asset={asset} markets={data.markets} pyth={data.pyth} price={mark?.price ?? null} position={position} history={md?.touch ?? null} historyAt={md?.at} liqline={signer.liqline} usdcBalance={data.usdc} onDone={() => void reload()} claimed={claimed} onClaimed={(k) => setClaimed((c) => (c.includes(k) ? c : [...c, k]))} /></div>
       ) : (
         !error && !data && <p className="text-sm text-faint">Loading markets…</p>
       )}

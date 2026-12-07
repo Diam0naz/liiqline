@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { createAssociatedTokenAccountIdempotentInstruction, createTransferCheckedInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { PublicKey, Transaction, type TransactionInstruction } from "@solana/web3.js";
-import type { CoverVault, Liqline } from "@liqline/markets";
+import { assetOfFeed, type CoverVault, type Liqline } from "@liqline/markets";
 import type { LiveMarket } from "@/lib/useMarkets";
 import { friendlyError } from "@/lib/errors";
 import { explorer } from "@/lib/config";
@@ -149,7 +149,7 @@ export function VaultPanel({ liqline, markets, walletUsdc, onDone }: { liqline: 
                 const won = m.account.resolved && m.account.winningSide === 1, lost = m.account.resolved && m.account.winningSide !== 1;
                 return (
                   <div key={m.crash.market.toBase58()} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border-2 border-ink p-3 text-sm">
-                    <span>{(yes / 1e6).toFixed(2)} YES · SOL to {usd(m.crash.strike)} · {won ? "settled YES" : lost ? "settled NO: pays nothing" : m.crash.touched ? "crash proven: YES will win" : "open"}</span>
+                    <span>{(yes / 1e6).toFixed(2)} YES · {assetOfFeed(m.crash.feed).symbol} to {usd(m.crash.strike)} · {won ? "settled YES" : lost ? "settled NO: pays nothing" : m.crash.touched ? "crash proven: YES will win" : "open"}</span>
                     <span className="flex gap-2">
                       {won && <button className="btn" disabled={!!busy} onClick={() => void run("Claim into the vault", async () => [await liqline.vaultClaimIx(owner, m.crash.market, yes)])}>Claim {usd(yes / 1e6)} into the vault</button>}
                       {!lost && <button className="btn-ghost" disabled={!!busy} onClick={() => void run("Move shares to my wallet", async () => {

@@ -2,7 +2,7 @@
 import { friendlyError } from "@/lib/errors";
 import { useEffect, useMemo, useState } from "react";
 import { collateralForLiquidationAt, hedgeShares, liquidationPrice, payoffCurve } from "@liqline/core";
-import { GRACE_SECS, quoteSwap, usdcForShares, type Liqline, type PythPrice } from "@liqline/markets";
+import { GRACE_SECS, SOL_USD_FEED, quoteSwap, usdcForShares, type Liqline, type PythPrice } from "@liqline/markets";
 import type { LiveMarket } from "@/lib/useMarkets";
 import { explorer } from "@/lib/config";
 import { PayoffChart } from "./PayoffChart";
@@ -11,8 +11,13 @@ import { ShowMath, pct, usd } from "./ShowMath";
 
 export interface TouchHistory { hits: number; windows: number; freq: number; nonOverlapping: { hits: number; windows: number; freq: number; interval: { low: number; high: number } } }
 interface Props {
+  /** The asset these markets settle on: SOL, BTC or ETH. */
+  asset: string;
   markets: LiveMarket[];
-  pyth: PythPrice;
+  /** Pyth's on-chain price for the asset, null if unreadable: only used to prove a crash. */
+  pyth: PythPrice | null;
+  /** The price cover is sized against (see lib/mark.ts); null if there is none. */
+  price: number | null;
   position: PositionInput | null;
   history: Record<string, TouchHistory> | null;
   historyAt?: number;
@@ -90,17 +95,20 @@ function useTx(onDone: () => void) {
 
 /** The value check from the server, by market address. Refreshed every minute; null until the first answer. */
 interface ValueRow { yesPrice: number; fallNeeded: number; verdict: "cheap" | "fair" | "expensive"; words: string; history: { freq: number; low: number; high: number; windows: number; hits: number; horizonHours: number } }
-function useValues(): Record<string, ValueRow> | null {
+function useValues(asset: string): Record<string, ValueRow> | null {
   const [values, setValues] = useState<Record<string, ValueRow> | null>(null);
   useEffect(() => {
     let live = true;
-    const load = () => fetch("/api/value").then((r) => r.ok ? r.json() : null).then((b: { values?: (ValueRow & { market: string })[] } | null) => {
-      if (live && b?.values) setValues(Object.fromEntries(b.values.map((v) => [v.market, v])));
+    setValues(null);
+    // SOL markets have their own route; the others are priced per asset on the "other" scope.
+    const url = asset === "SOL" ? "/api/value" : "/api/value?scope=other";
+    const load = () => fetch(url).then((r) => r.ok ? r.json() : null).then((b: { values?: (ValueRow & { market: string; asset?: string })[] } | null) => {
+      if (live && b?.values) setValues(Object.fromEntries(b.values.filter((v) => (v.asset ?? "SOL") === asset).map((v) => [v.market, v])));
     }).catch(() => {}); // the card just shows no verdict
     void load();
     const t = setInterval(load, 60_000);
     return () => { live = false; clearInterval(t); };
-  }, []);
+  }, [asset]);
   return values;
 }
 
@@ -111,17 +119,19 @@ export function Shield(props: Props) {
   const [opened, setOpened] = useState<Record<string, boolean>>({});
   const isOpen = (m: LiveMarket, byDefault: boolean) => opened[m.crash.market.toBase58()] ?? byDefault;
   const toggle = (m: LiveMarket, byDefault: boolean) => setOpened((o) => ({ ...o, [m.crash.market.toBase58()]: !(o[m.crash.market.toBase58()] ?? byDefault) }));
-  const values = useValues();
+  const values = useValues(props.asset);
   const open = props.markets.filter((m) => !m.account.resolved);
   const held = props.markets.filter((m) => m.account.resolved && (m.yes > 0 || m.no > 0 || props.claimed?.includes(m.crash.market.toBase58())));
   return (
     <section className="card space-y-4">
       <h2 className="text-2xl">{props.title ?? "3. Cover a crash"}</h2>
       <p className="text-sm text-muted">
-        Each card below is a market. It asks: will SOL touch the strike price before the market closes? YES pays 1 USDC per share if it does. Open a card to trade.
+        Each card below is a market. It asks: will {props.asset} touch the strike price before the market closes? YES pays 1 USDC per share if it does. Open a card to trade.
         Settled on-chain from signed Pyth prices: nobody picks the winner.
       </p>
-      {open.length === 0 && <p className="text-sm text-faint">No open markets right now. A new one opens every day at 14:00 UTC.</p>}
+      {open.length === 0 && (props.markets.length === 0
+        ? <p className="text-sm text-faint">Liqline doesn’t run {props.asset} cover markets yet, so there is nothing to buy here. Your risk above still works.</p>
+        : <p className="text-sm text-faint">No open {props.asset} markets right now. A new one opens every day at 14:00 UTC.</p>)}
       {open.map((m, i) => { const d = i === 0 || m.yes > 0 || m.no > 0; return <MarketCard key={m.crash.market.toBase58()} m={m} {...props} value={values?.[m.crash.market.toBase58()]} isOpen={isOpen(m, d)} onToggle={() => toggle(m, d)} />; })}
       {held.length > 0 && (
         <div className="space-y-3">
@@ -133,7 +143,7 @@ export function Shield(props: Props) {
   );
 }
 
-function MarketCard({ m, pyth, position, history, historyAt, liqline, usdcBalance, onDone, onClaimed, isOpen, onToggle, value }: Props & { m: LiveMarket; isOpen: boolean; onToggle(): void; value?: ValueRow }) {
+function MarketCard({ m, asset, pyth, price, position, history, historyAt, liqline, usdcBalance, onDone, onClaimed, isOpen, onToggle, value }: Props & { m: LiveMarket; isOpen: boolean; onToggle(): void; value?: ValueRow }) {
   const { busy, msg, run } = useTx(onDone);
   const now = useNow(!m.account.resolved);
   const bodyId = `market-${m.crash.market.toBase58()}`;
@@ -143,11 +153,13 @@ function MarketCard({ m, pyth, position, history, historyAt, liqline, usdcBalanc
   // so the pool helpers can never see an ended market the card still treats as open (they throw on that).
   const ended = now >= crash.endTs;
   const settleable = !account.resolved && now > crash.endTs + GRACE_SECS;
-  const canProve = !crash.touched && !account.resolved && pyth.price <= strike && pyth.publishTime >= crash.startTs && pyth.publishTime <= crash.endTs;
+  // The program's rule: SOL/USD proves with the price itself; other feeds need price + confidence at or under the strike.
+  const proof = pyth ? (crash.feed === SOL_USD_FEED ? pyth.price : pyth.price + pyth.conf) : Infinity;
+  const canProve = !!pyth && !crash.touched && !account.resolved && proof <= strike && pyth.publishTime >= crash.startTs && pyth.publishTime <= crash.endTs;
   const hist = m.strikePct !== null ? history?.[String(m.strikePct)] : undefined;
 
   // Suggested hedge: cover the further loss from today's Pyth price down to the strike (longs only).
-  const suggested = position ? hedgeShares(position, pyth.price, strike) : 0;
+  const suggested = position && price !== null ? hedgeShares(position, price, strike) : 0;
   const [sharesText, setSharesText] = useState<string>("");
   const shares = sharesText === "" ? suggested : Number(sharesText);
   const quote = useMemo(() => safeQuote(() => {
@@ -170,7 +182,7 @@ function MarketCard({ m, pyth, position, history, historyAt, liqline, usdcBalanc
   }, [sellable, liqline, crash.market, m.yes, account]);
 
   const winnings = account.resolved ? (account.winningSide === 1 ? m.yes : m.no) : 0;
-  const curve = position && quote?.usdcIn ? payoffCurve(position, pyth.price, strike, shares, cost) : null;
+  const curve = position && price !== null && quote?.usdcIn ? payoffCurve(position, price, strike, shares, cost) : null;
   const status = account.resolved ? (account.winningSide === 1 ? "Settled YES" : "Settled NO") : crash.touched ? (settleable ? "Touched: ready to settle YES" : "Touched: YES will win") : settleable ? "Ended: ready to settle" : ended ? "Ended, settling soon" : "Open";
 
   return (
@@ -179,7 +191,7 @@ function MarketCard({ m, pyth, position, history, historyAt, liqline, usdcBalanc
         <span className="tag shrink-0">Market</span>
         <span className="min-w-0 flex-1 space-y-1">
           <span className="block font-semibold">
-            Will SOL touch <span className="num">{usd(strike)}</span> before {when(crash.endTs)}?
+            Will {asset} touch <span className="num">{usd(strike)}</span> before {when(crash.endTs)}?
             {m.strikePct !== null && <span className="font-normal text-muted"> (−{m.strikePct}%{m.s0 !== null && <> from {usd(m.s0)}</>})</span>}
           </span>
           <span className="block text-sm text-muted">
@@ -206,7 +218,7 @@ function MarketCard({ m, pyth, position, history, historyAt, liqline, usdcBalanc
           {hist ? (
             <>
               <p className="num text-xl">{pct(hist.freq)} <span className="text-sm text-muted">(range {pct(hist.nonOverlapping.interval.low)}–{pct(hist.nonOverlapping.interval.high)})</span></p>
-              <ShowMath info={{ formula: "hits / windows over hourly closes; range = Wilson 95% on non-overlapping days", inputs: { hits: hist.hits, windows: hist.windows, "separate days": `${hist.nonOverlapping.hits}/${hist.nonOverlapping.windows}` }, source: "CoinGecko hourly SOL/USD, last 365 days", at: historyAt }} />
+              <ShowMath info={{ formula: "hits / windows over hourly closes; range = Wilson 95% on non-overlapping days", inputs: { hits: hist.hits, windows: hist.windows, "separate days": `${hist.nonOverlapping.hits}/${hist.nonOverlapping.windows}` }, source: `CoinGecko hourly ${asset}/USD, last 365 days`, at: historyAt }} />
               <p className="text-xs text-faint">Hourly prices miss quick drops, so the real rate is likely higher.</p>
             </>
           ) : <p className="text-sm text-faint">{history ? "History unavailable." : "Loading history…"}</p>}
@@ -217,7 +229,7 @@ function MarketCard({ m, pyth, position, history, historyAt, liqline, usdcBalanc
         <div className="rounded-lg border-2 border-ink bg-cream p-3 text-sm">
           <p className="flex flex-wrap items-center gap-2"><span className="label">Value check</span><span className={`tag ${VERDICT_STYLE[value.verdict]}`}>Price {value.verdict}</span></p>
           <p className="mt-1">{value.words}</p>
-          <ShowMath info={{ formula: "share of past windows of the time left in which SOL fell as far as this line is below the live price; range = Wilson 95% on non-overlapping windows", inputs: { "fall needed": pct(value.fallNeeded), "window (hours)": value.history.horizonHours, hits: value.history.hits, windows: value.history.windows }, source: "Data by CoinGecko API (hourly SOL/USD, last 365 days); Pyth SOL/USD for the live price" }} />
+          <ShowMath info={{ formula: `share of past windows of the time left in which ${asset} fell as far as this line is below the live price; range = Wilson 95% on non-overlapping windows`, inputs: { "fall needed": pct(value.fallNeeded), "window (hours)": value.history.horizonHours, hits: value.history.hits, windows: value.history.windows }, source: `Data by CoinGecko API (hourly ${asset}/USD, last 365 days); Pyth ${asset}/USD for the live price` }} />
         </div>
       )}
 
@@ -233,15 +245,15 @@ function MarketCard({ m, pyth, position, history, historyAt, liqline, usdcBalanc
           {position && position.side === "long" && (
             <p className="text-sm text-muted">
               {suggested > 0
-                ? <>Suggested size: {suggested.toFixed(2)} shares, what your position would lose from today’s price ({usd(pyth.price)}) down to {usd(strike)}, and no more than the equity it has left. A loss you already have isn’t covered.</>
-                : pyth.price <= strike
-                  ? <>SOL is already at or below {usd(strike)}, so there is no further fall to cover here.</>
+                ? <>Suggested size: {suggested.toFixed(2)} shares, what your position would lose from today’s price ({usd(price ?? 0)}) down to {usd(strike)}, and no more than the equity it has left. A loss you already have isn’t covered.</>
+                : price !== null && price <= strike
+                  ? <>{asset} is already at or below {usd(strike)}, so there is no further fall to cover here.</>
                   : <>Your position has no equity left to lose before {usd(strike)}, so the suggested size is 0.</>}
             </p>
           )}
           <div className="flex flex-wrap items-end gap-3">
             <label className="space-y-1">
-              <span className="label">YES shares (1 USDC each if SOL touches)</span>
+              <span className="label">YES shares (1 USDC each if {asset} touches)</span>
               <input className="input w-40" inputMode="decimal" value={sharesText === "" ? suggested.toFixed(2) : sharesText} onChange={(e) => setSharesText(e.target.value)} />
             </label>
             <div className="text-sm">
@@ -264,8 +276,8 @@ function MarketCard({ m, pyth, position, history, historyAt, liqline, usdcBalanc
           )}
           {!liqline && <p className="text-xs text-faint">Connect a wallet or use a test wallet to trade.</p>}
           {liqline && cost > usdcBalance && <p className="text-xs text-amber-dark">Not enough USDC ({usd(usdcBalance)}).</p>}
-          {position && position.side === "long" && <Alternatives p={position} strike={strike} hedgeCost={cost} />}
-          {curve && <PayoffChart points={curve} strike={strike} mark={pyth.price} />}
+          {position && position.side === "long" && <Alternatives asset={asset} p={position} strike={strike} hedgeCost={cost} />}
+          {curve && price !== null && <PayoffChart points={curve} strike={strike} mark={price} />}
         </div>
       )}
 
@@ -276,8 +288,8 @@ function MarketCard({ m, pyth, position, history, historyAt, liqline, usdcBalanc
           </button>
         )}
         {canProve && (
-          <button className="btn" disabled={!liqline || !!busy} onClick={() => run("Prove the crash", () => liqline!.recordTouch(crash.market))}>
-            Prove the crash: Pyth shows {usd(pyth.price)}
+          <button className="btn" disabled={!liqline || !!busy} onClick={() => run("Prove the crash", () => liqline!.recordTouch(crash.market, crash.feed))}>
+            Prove the crash: Pyth shows {usd(pyth!.price)}
           </button>
         )}
         {settleable && (
@@ -303,7 +315,7 @@ function MarketCard({ m, pyth, position, history, historyAt, liqline, usdcBalanc
   );
 }
 
-function Alternatives({ p, strike, hedgeCost }: { p: PositionInput; strike: number; hedgeCost: number }) {
+function Alternatives({ asset, p, strike, hedgeCost }: { asset: string; p: PositionInput; strike: number; hedgeCost: number }) {
   const reduced = { ...p, size: p.size * 0.7, collateral: p.collateral };
   const liqReduced = liquidationPrice(reduced, p.margin);
   const addCollateral = collateralForLiquidationAt(p, p.margin, strike);
@@ -312,7 +324,7 @@ function Alternatives({ p, strike, hedgeCost }: { p: PositionInput; strike: numb
       <div className="rounded-md panel">
         <p className="label">Buy cover</p>
         <p className="num">{usd(hedgeCost)} spent</p>
-        <p className="text-xs text-faint">Keep your position. Lost if SOL does not touch.</p>
+        <p className="text-xs text-faint">Keep your position. Lost if {asset} does not touch.</p>
       </div>
       <div className="rounded-md panel">
         <p className="label">Cut size by 30%</p>

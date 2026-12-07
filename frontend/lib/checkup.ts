@@ -107,7 +107,7 @@ export async function allMarketValues() {
 
 // ---------------------------------------------------------------- checkup
 
-/** A Pyth price older than this is too stale to price cover against (the Markets page uses the same limit). */
+/** A Pyth price older than this is too stale to price cover against (the app and Markets pages use the same limit). */
 const LIVE_SECS = 600;
 
 /** Everything the checkup needs about one asset's cover markets. */
@@ -148,7 +148,7 @@ async function assetCover(symbol: PerpAsset): Promise<AssetCover> {
     : !live
       ? `Pyth's on-chain ${symbol} price hasn't updated in the last ${LIVE_SECS / 60} minutes, so cover isn't priced right now.`
       : `No ${symbol} market is open for trading right now. A new one opens every day.`;
-  return { symbol, price: live ? pyth.price : prices[prices.length - 1]!, values, markets, prices, noMarket, page: "/markets" };
+  return { symbol, price: live ? pyth.price : prices[prices.length - 1]!, values, markets, prices, noMarket, page: `/app?asset=${symbol}#cover` };
 }
 
 export interface CheckedPosition {
