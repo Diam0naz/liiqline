@@ -1,8 +1,8 @@
 {
-  "ran": "2026-12-07T21:56:34.302Z",
+  "ran": "2026-12-07T22:43:08.622Z",
   "cluster": "devnet",
-  "base": "http://localhost:3000",
-  "agent": "9e2kJgcYXrD7Nj7KjTHxdr8mSF7nAdiZhUFUkK1nNJL8",
+  "base": "https://liqline-rose.vercel.app",
+  "agent": "5FJG4fGSqNBichaKCE5hYhDpu7H5mPvS3oQoW2AKGDpJ",
   "positionWallet": "3u4UWHcbdFVCJtNyRpb8gvkLbrvrq8iGJPvBhvZxvMUD",
   "payTo": "5WJJj25oZ6H2Xjf5c3JDDyVSnLuAMWhEmoF9JUuDdLW8",
   "results": [
@@ -14,17 +14,17 @@
     {
       "check": "2 paid cover trade: 3 cents, an unsigned buy for the agent to sign",
       "ok": true,
-      "detail": "A 4.30 SOL long at 1.1x. If SOL falls 59.7% to $23.91, it is closed and its collateral is lost. SOL never fell that far within a day over the last year. Cover: SOL -5% to $57.63 by 12-08 16:24 UTC (from $60.66), value expensive; 1 USDC in for ≥ 1.75 YES (expected 1.77), capped by max_usdc; agent paid 0.03 USDC; payment tx 5knr4tbdtHBwyaaPHXJ92emjijr1hanGaRq66vWSu4GD6FwpEMq5W7PCsStyDmyJ2Bdh3gYDVpyVzusUDmgbQWbb"
+      "detail": "A 4.30 SOL long at 1.1x. If SOL falls 59.7% to $23.91, it is closed and its collateral is lost. SOL never fell that far within a day over the last year. Cover: SOL -5% to $57.63 by 12-08 16:24 UTC (from $60.66), value expensive; 1 USDC in for ≥ 1.12 YES (expected 1.13), capped by max_usdc; agent paid 0.03 USDC; payment tx 5BK5tNbrnPLesyErBdmsYV2yT8gCnu8kJezytGpqBYoiBBDCYRuDvNb2FxcMj3aJQGmT4rfTVEkHn2cxioE1ykYG"
     },
     {
       "check": "3 the agent signed and sent it, and holds the YES shares",
       "ok": true,
-      "detail": "tx obgmnfHyvXq2JAQaGBWPF5vNaacsC9MdpBd3Kwv2MaJ8xUmNBqJBwwU2Yww4kZKREfZWNJTGKNayfxGmtN3MVE5; 1 USDC spent; 1.770257 YES received (minimum 1.75)"
+      "detail": "tx 4k8GHJYADiRVx3a57NR3a4nCq64v8k11z9CtRgHmqp7T9ZUoVVBYSLBYLqx13nxEjgt1XQePjDVaZPztj6rXsmBB; 1 USDC spent; 1.133788 YES received (minimum 1.12)"
     },
     {
       "check": "4 a buy that can't be built costs nothing",
       "ok": true,
-      "detail": "status 422 (Can't build this buy: the buyer 5xnhZxWGkPbAwnsabZxBzYM4pxKLF1xBUhAxQ5XnnKDk holds 0.00 USDC (mint 3WQ8hCqTNwjrh8WzE2Xyo); agent balance 0.07 → 0.07"
+      "detail": "status 422 (Can't build this buy: the buyer EF9ympLaCcpTz8YS8CoSfN2yuPK2ntwGfNmDgUqsZzTF holds 0.00 USDC (mint 3WQ8hCqTNwjrh8WzE2Xyo); agent balance 0.07 → 0.07"
     }
   ],
   "passed": true
