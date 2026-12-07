@@ -39,8 +39,8 @@ TESTED ON DEVNET, WITH RECORDS IN THE REPO
 - Cover vault: 10 checks, including refused over-limit buys, a stranger's buy and an assistant withdrawal.
 - Markets on other feeds: 9 checks, including a SOL price refused on a BTC market and a stale stock price refused.
 - Paid API on the live site: 7 checks, each price charged exactly on-chain, a bad request charged nothing.
-- Cover trade on the live site: an agent paid, signed and sent the buy, and got the shares (4 checks).
-- Unit tests for the risk math, data and market code.
+- Cover trade on the live site: an agent paid, signed, sent the buy and got the shares (4 checks).
+- Unit tests: risk math, data and market code.
 
 RELIABILITY
 Every chain call goes to the best RPC available (Helius, Alchemy, public), skipping one that is down or out of credits. Browsers use a server relay, so API keys never reach them.
