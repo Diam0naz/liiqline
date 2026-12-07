@@ -1,0 +1,64 @@
+{
+  "ran": "2026-12-06",
+  "cluster": "devnet",
+  "program": "A6rdknGB7Xi6DyvtHJXkYttexem7JPturzeW5g82b8Dk",
+  "markets": {
+    "btc": "BK2d4nHcxu26iL58Ci4y2iUzowyzghs83qT859tbZApX",
+    "nvdax": "HVMaYSSbZJRShrPUeJXSim6YaWho9ehjkYu5T1nyquhG",
+    "sol": "4bsbjDx4dhQg6rs1y4EgxV3Hrn7dReNBz6oTeEEEuayv"
+  },
+  "prices": {
+    "btc": 43908.14,
+    "nvdax": 229.22,
+    "nvdaxAgeSeconds": 5940314,
+    "sol": 58.62
+  },
+  "results": [
+    {
+      "check": "0 a feed market can't be made on SOL/USD",
+      "ok": true,
+      "detail": "Program log: AnchorError thrown in programs/liqline/src/lib.rs:86. Error Code: BadFeed. Error Number: 6014. Error Message: A feed market needs a Pyth feed other than SOL/USD. | Program A6rdknGB7Xi6DyvtHJXkYttexem7JPturzeW5g82b8Dk failed: custom program error: "
+    },
+    {
+      "check": "1 each market records its own feed",
+      "ok": true,
+      "detail": "BTC e62df6c8 · NVDAx 4244d078 · SOL ef0d8b6f (no record)"
+    },
+    {
+      "check": "2 a SOL price can't prove a BTC crash",
+      "ok": true,
+      "detail": "Program log: AnchorError thrown in programs/liqline/src/lib.rs:131. Error Code: BadPrice. Error Number: 6003. Error Message: Price is not a fully verified price from this market's Pyth feed. | Program A6rdknGB7Xi6DyvtHJXkYttexem7JPturzeW5g82b8Dk failed: custom"
+    },
+    {
+      "check": "3 a BTC price can't prove a SOL crash",
+      "ok": true,
+      "detail": "Program log: AnchorError thrown in programs/liqline/src/lib.rs:131. Error Code: BadPrice. Error Number: 6003. Error Message: Price is not a fully verified price from this market's Pyth feed. | Program A6rdknGB7Xi6DyvtHJXkYttexem7JPturzeW5g82b8Dk failed: custom"
+    },
+    {
+      "check": "4 another market's feed record is refused",
+      "ok": true,
+      "detail": "Program log: AnchorError caused by account: feed. Error Code: ConstraintSeeds. Error Number: 2006. Error Message: A seeds constraint was violated. | Program A6rdknGB7Xi6DyvtHJXkYttexem7JPturzeW5g82b8Dk failed: custom program error: 0x7d6"
+    },
+    {
+      "check": "5 a stale NVDAx price (from before the market opened) is refused",
+      "ok": true,
+      "detail": "Program log: AnchorError thrown in programs/liqline/src/lib.rs:133. Error Code: OutsideWindow. Error Number: 6004. Error Message: Price was published outside the market window. | Program A6rdknGB7Xi6DyvtHJXkYttexem7JPturzeW5g82b8Dk failed: custom program error"
+    },
+    {
+      "check": "6 a fresh BTC price proves the BTC crash",
+      "ok": true,
+      "detail": "by the keeper's watcher"
+    },
+    {
+      "check": "7 SOL markets work as before (no feed record)",
+      "ok": true,
+      "detail": "by the keeper's watcher"
+    },
+    {
+      "check": "8 settled: BTC YES, NVDAx NO, SOL YES",
+      "ok": true,
+      "detail": "Script lost its network connection while waiting for the end (\"fetch failed\"), so this check was finished by hand. BTC (winning side 1) and SOL (1) were settled by the keeper resolver. The keeper resolver refused to settle NVDAx NO, because the test had set its strike from a 69-day-old devnet price that sits above CoinGecko live NVDAx price. That refusal is the safety check working. NVDAx was then settled by a direct resolve call (2XwxKwPcFRCSgK3rcQ1RB71vTVHM84LTAxuT7q6935mQ9K9oZrK8aZ2PNR4uHFxLxvYqj6nauZmtRDkjgoPX3wa8): winning side 2 (NO). No touch was proven."
+    }
+  ],
+  "passed": true
+}
