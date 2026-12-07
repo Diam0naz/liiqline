@@ -91,13 +91,16 @@ export interface PerpTicker {
   funding_rate: number; open_interest: number | null; last_traded_at: number;
 }
 
-export function solPerps(all: readonly PerpTicker[], nowMs: number, maxAgeSecs = 3600): PerpTicker[] {
-  return all.filter((t) => t.index_id === "SOL" && t.contract_type === "perpetual" && nowMs / 1000 - t.last_traded_at <= maxAgeSecs);
+/** Live perpetuals on one asset (CoinGecko's index_id: "SOL", "BTC", "ETH"), dropping dated futures and stale tickers. */
+export function assetPerps(all: readonly PerpTicker[], index: string, nowMs: number, maxAgeSecs = 3600): PerpTicker[] {
+  return all.filter((t) => t.index_id === index && t.contract_type === "perpetual" && nowMs / 1000 - t.last_traded_at <= maxAgeSecs);
 }
+export const solPerps = (all: readonly PerpTicker[], nowMs: number, maxAgeSecs = 3600) => assetPerps(all, "SOL", nowMs, maxAgeSecs);
 
 /** `funding_rate` is kept as CoinGecko reports it: rounded, with no interval. Do not treat it as hourly. */
-export async function fetchSolPerps(cfg: CoinGeckoConfig, nowMs: number): Promise<PerpTicker[]> {
-  return solPerps((await get(cfg, "/derivatives")) as PerpTicker[], nowMs);
+export async function fetchPerps(cfg: CoinGeckoConfig, index: string, nowMs: number): Promise<PerpTicker[]> {
+  return assetPerps((await get(cfg, "/derivatives")) as PerpTicker[], index, nowMs);
 }
+export const fetchSolPerps = (cfg: CoinGeckoConfig, nowMs: number) => fetchPerps(cfg, "SOL", nowMs);
 
 export * from "./jupiter";

@@ -1,14 +1,17 @@
-/** Jupiter Perps SOL positions for a wallet (mainnet, read-only), and how many BTC or ETH positions it also has. */
+/** Jupiter Perps positions on one asset (?asset=SOL, BTC or ETH; SOL by default) for a wallet (mainnet, read-only), and which other assets it holds. */
 import { NextResponse } from "next/server";
-import { fetchJupiterPositions } from "@liqline/data";
+import { PERP_ASSETS, fetchJupiterPositions } from "@liqline/data";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
-  const wallet = new URL(req.url).searchParams.get("wallet") ?? "";
+  const q = new URL(req.url).searchParams;
+  const wallet = q.get("wallet") ?? "";
+  const asset = (q.get("asset") ?? "SOL").toUpperCase();
+  if (!(PERP_ASSETS as readonly string[]).includes(asset)) return NextResponse.json({ error: `asset must be one of ${PERP_ASSETS.join(", ")}` }, { status: 400 });
   try {
     const all = await fetchJupiterPositions(wallet);
-    return NextResponse.json({ at: Date.now(), positions: all.filter((p) => p.asset === "SOL"), others: all.filter((p) => p.asset !== "SOL").map((p) => p.asset) });
+    return NextResponse.json({ at: Date.now(), asset, positions: all.filter((p) => p.asset === asset), others: all.filter((p) => p.asset !== asset).map((p) => p.asset) });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Jupiter request failed" }, { status: 400 });
   }

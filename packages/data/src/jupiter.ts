@@ -6,7 +6,8 @@ export const PERP_MARKETS: Readonly<Record<string, { asset: PerpAsset; decimals:
   "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh": { asset: "BTC", decimals: 8 },
   "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs": { asset: "ETH", decimals: 8 },
 };
-export type PerpAsset = "SOL" | "BTC" | "ETH";
+export const PERP_ASSETS = ["SOL", "BTC", "ETH"] as const;
+export type PerpAsset = (typeof PERP_ASSETS)[number];
 
 /** Raw API fields we use. Numbers arrive as strings; some are human units, some raw (see parse). */
 export interface JupiterRawPosition {
