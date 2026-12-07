@@ -1,6 +1,6 @@
 "use client";
 import { friendlyError } from "@/lib/errors";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { collateralForLiquidationAt, hedgeShares, liquidationPrice, payoffCurve } from "@liqline/core";
 import { GRACE_SECS, SOL_USD_FEED, quoteSwap, usdcForShares, type Liqline, type PythPrice } from "@liqline/markets";
 import type { LiveMarket } from "@/lib/useMarkets";
@@ -95,22 +95,33 @@ function useTx(onDone: () => void) {
 
 /** The value check from the server, by market address. Refreshed every minute; null until the first answer. */
 interface ValueRow { yesPrice: number; fallNeeded: number; verdict: "cheap" | "fair" | "expensive"; words: string; history: { freq: number; low: number; high: number; windows: number; hits: number; horizonHours: number } }
-function useValues(asset: string): Record<string, ValueRow> | null {
+/**
+ * The value check for each open market, refreshed every minute. `refresh()` asks again now and a few seconds later,
+ * past the CDN's short cache: after a trade the YES price moves, and the verdict must move with it.
+ */
+function useValues(asset: string): { values: Record<string, ValueRow> | null; refresh(): void } {
   const [values, setValues] = useState<Record<string, ValueRow> | null>(null);
+  const loadRef = useRef<(fresh: boolean) => void>(() => {});
   useEffect(() => {
     let live = true;
+    const timers: ReturnType<typeof setTimeout>[] = [];
     setValues(null);
     // SOL markets have their own route; the others are priced per asset on the "other" scope.
     const url = asset === "SOL" ? "/api/value" : "/api/value?scope=other";
-    const load = () => fetch(url).then((r) => r.ok ? r.json() : null).then((b: { values?: (ValueRow & { market: string; asset?: string })[] } | null) => {
-      if (live && b?.values) setValues(Object.fromEntries(b.values.filter((v) => (v.asset ?? "SOL") === asset).map((v) => [v.market, v])));
-    }).catch(() => {}); // the card just shows no verdict
-    void load();
-    const t = setInterval(load, 60_000);
-    return () => { live = false; clearInterval(t); };
+    const load = (fresh: boolean) => fetch(fresh ? `${url}${url.includes("?") ? "&" : "?"}fresh=${Date.now()}` : url, fresh ? { cache: "no-store" } : undefined)
+      .then((r) => r.ok ? r.json() : null).then((b: { values?: (ValueRow & { market: string; asset?: string })[] } | null) => {
+        if (live && b?.values) setValues(Object.fromEntries(b.values.filter((v) => (v.asset ?? "SOL") === asset).map((v) => [v.market, v])));
+      }).catch(() => {}); // the card just shows no verdict
+    loadRef.current = (fresh) => { void load(fresh); if (fresh) timers.push(setTimeout(() => { if (live) void load(true); }, 5000)); };
+    void load(false);
+    const t = setInterval(() => void load(false), 60_000);
+    return () => { live = false; clearInterval(t); timers.forEach(clearTimeout); };
   }, [asset]);
-  return values;
+  return { values, refresh: useCallback(() => loadRef.current(true), []) };
 }
+
+/** A verdict priced against a YES price this far from the pool's live price is out of date. */
+const STALE_GAP = 0.01;
 
 const VERDICT_STYLE = { cheap: "bg-mint", fair: "bg-sky", expensive: "bg-rose" } as const;
 
@@ -119,7 +130,9 @@ export function Shield(props: Props) {
   const [opened, setOpened] = useState<Record<string, boolean>>({});
   const isOpen = (m: LiveMarket, byDefault: boolean) => opened[m.crash.market.toBase58()] ?? byDefault;
   const toggle = (m: LiveMarket, byDefault: boolean) => setOpened((o) => ({ ...o, [m.crash.market.toBase58()]: !(o[m.crash.market.toBase58()] ?? byDefault) }));
-  const values = useValues(props.asset);
+  const { values, refresh } = useValues(props.asset);
+  // After any trade, prove or settle: reload the markets (the page's onDone) and the value checks.
+  const onDone = () => { props.onDone(); refresh(); };
   const open = props.markets.filter((m) => !m.account.resolved);
   const held = props.markets.filter((m) => m.account.resolved && (m.yes > 0 || m.no > 0 || props.claimed?.includes(m.crash.market.toBase58())));
   return (
@@ -132,11 +145,11 @@ export function Shield(props: Props) {
       {open.length === 0 && (props.markets.length === 0
         ? <p className="text-sm text-faint">Liqline doesn’t run {props.asset} cover markets yet, so there is nothing to buy here. Your risk above still works.</p>
         : <p className="text-sm text-faint">No open {props.asset} markets right now. A new one opens every day at 14:00 UTC.</p>)}
-      {open.map((m, i) => { const d = i === 0 || m.yes > 0 || m.no > 0; return <MarketCard key={m.crash.market.toBase58()} m={m} {...props} value={values?.[m.crash.market.toBase58()]} isOpen={isOpen(m, d)} onToggle={() => toggle(m, d)} />; })}
+      {open.map((m, i) => { const d = i === 0 || m.yes > 0 || m.no > 0; return <MarketCard key={m.crash.market.toBase58()} m={m} {...props} onDone={onDone} value={values?.[m.crash.market.toBase58()]} isOpen={isOpen(m, d)} onToggle={() => toggle(m, d)} />; })}
       {held.length > 0 && (
         <div className="space-y-3">
           <h3 className="font-semibold">Settled markets you hold</h3>
-          {held.map((m) => <MarketCard key={m.crash.market.toBase58()} m={m} {...props} isOpen={isOpen(m, true)} onToggle={() => toggle(m, true)} />)}
+          {held.map((m) => <MarketCard key={m.crash.market.toBase58()} m={m} {...props} onDone={onDone} isOpen={isOpen(m, true)} onToggle={() => toggle(m, true)} />)}
         </div>
       )}
     </section>
@@ -225,7 +238,13 @@ function MarketCard({ m, asset, pyth, price, position, history, historyAt, liqli
         </div>}
       </div>
 
-      {value && !account.resolved && !ended && !crash.touched && (
+      {value && !account.resolved && !ended && !crash.touched && Math.abs(value.yesPrice - state.price) > STALE_GAP && (
+        <div className="rounded-lg border-2 border-ink bg-cream p-3 text-sm">
+          <p className="flex flex-wrap items-center gap-2"><span className="label">Value check</span><span className="tag">Updating</span></p>
+          <p className="mt-1 text-muted">The YES price just moved to {pct(state.price)}. The value check is being worked out again at the new price.</p>
+        </div>
+      )}
+      {value && !account.resolved && !ended && !crash.touched && Math.abs(value.yesPrice - state.price) <= STALE_GAP && (
         <div className="rounded-lg border-2 border-ink bg-cream p-3 text-sm">
           <p className="flex flex-wrap items-center gap-2"><span className="label">Value check</span><span className={`tag ${VERDICT_STYLE[value.verdict]}`}>Price {value.verdict}</span></p>
           <p className="mt-1">{value.words}</p>

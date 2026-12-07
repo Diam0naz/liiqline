@@ -4,7 +4,7 @@
  * Shows, for every market, whether Pyth's on-chain price is updating (a crash can only be proven while it is),
  * the value check against that asset's own history, and plain notes on how it settles.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useConnection } from "@solana/wallet-adapter-react";
 import { FEED_ASSETS, GRACE_SECS, assetOfFeed, decodePythPrice, pushFeedAccount, quoteSwap, type FeedAsset, type Liqline, type PythPrice } from "@liqline/markets";
 import { friendlyError } from "@/lib/errors";
@@ -15,7 +15,9 @@ import { pct, usd } from "./ShowMath";
 /** A Pyth price older than this can't be counted on to prove a crash in time. */
 const LIVE_SECS = 600;
 const VERDICT_STYLE = { cheap: "bg-mint", fair: "bg-sky", expensive: "bg-rose" } as const;
-interface ValueRow { market: string; verdict: "cheap" | "fair" | "expensive"; words: string }
+interface ValueRow { market: string; yesPrice: number; verdict: "cheap" | "fair" | "expensive"; words: string }
+/** A verdict priced against a YES price this far from the pool's live price is out of date. */
+const STALE_GAP = 0.01;
 
 const age = (s: number) => (s < 120 ? `${Math.round(s)} s` : s < 7200 ? `${Math.round(s / 60)} min` : s < 172_800 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86_400)} days`);
 const when = (ts: number) => new Date(ts * 1000).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" });
@@ -80,15 +82,21 @@ export function OtherMarkets({ markets, feeds, liqline, usdcBalance, onDone }: {
   markets: LiveMarket[]; feeds: Record<string, PythPrice | null>; liqline: Liqline | null; usdcBalance: number; onDone(): void;
 }) {
   const [values, setValues] = useState<Record<string, ValueRow>>({});
+  const refresh = useRef<() => void>(() => {});
   useEffect(() => {
     let live = true;
-    const load = () => fetch("/api/value?scope=other").then((r) => (r.ok ? r.json() : null)).then((b: { values?: ValueRow[] } | null) => {
-      if (live && b?.values) setValues(Object.fromEntries(b.values.map((v) => [v.market, v])));
-    }).catch(() => {});
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    // fresh: past the CDN's short cache, right after a trade moved the YES price.
+    const load = (fresh = false) => fetch(fresh ? `/api/value?scope=other&fresh=${Date.now()}` : "/api/value?scope=other", fresh ? { cache: "no-store" } : undefined)
+      .then((r) => (r.ok ? r.json() : null)).then((b: { values?: ValueRow[] } | null) => {
+        if (live && b?.values) setValues(Object.fromEntries(b.values.map((v) => [v.market, v])));
+      }).catch(() => {});
+    refresh.current = () => { void load(true); timers.push(setTimeout(() => { if (live) void load(true); }, 5000)); };
     void load();
-    const t = setInterval(load, 60_000);
-    return () => { live = false; clearInterval(t); };
+    const t = setInterval(() => void load(), 60_000);
+    return () => { live = false; clearInterval(t); timers.forEach(clearTimeout); };
   }, []);
+  const done = () => { onDone(); refresh.current(); };
   const open = markets.filter((m) => !m.account.resolved);
   const held = markets.filter((m) => m.account.resolved && (m.yes > 0 || m.no > 0));
   return (
@@ -100,11 +108,11 @@ export function OtherMarkets({ markets, feeds, liqline, usdcBalance, onDone }: {
       </p>
       <FeedStatus />
       {open.length === 0 && <p className="text-sm text-faint">No markets on other assets are open right now.</p>}
-      {open.map((m) => <Card key={m.crash.market.toBase58()} m={m} price={feeds[m.crash.feed] ?? null} value={values[m.crash.market.toBase58()]} liqline={liqline} usdcBalance={usdcBalance} onDone={onDone} />)}
+      {open.map((m) => <Card key={m.crash.market.toBase58()} m={m} price={feeds[m.crash.feed] ?? null} value={values[m.crash.market.toBase58()]} liqline={liqline} usdcBalance={usdcBalance} onDone={done} />)}
       {held.length > 0 && (
         <div className="space-y-3">
           <h3 className="font-semibold">Settled markets you hold</h3>
-          {held.map((m) => <Card key={m.crash.market.toBase58()} m={m} price={feeds[m.crash.feed] ?? null} liqline={liqline} usdcBalance={usdcBalance} onDone={onDone} />)}
+          {held.map((m) => <Card key={m.crash.market.toBase58()} m={m} price={feeds[m.crash.feed] ?? null} liqline={liqline} usdcBalance={usdcBalance} onDone={done} />)}
         </div>
       )}
     </section>
@@ -156,7 +164,13 @@ function Card({ m, price, value, liqline, usdcBalance, onDone }: { m: LiveMarket
         <div><dt className="label">Market account</dt><dd className="mt-1 text-sm"><a className="num" href={explorer("account", crash.market.toBase58())} target="_blank" rel="noreferrer">{crash.market.toBase58().slice(0, 8)}…</a></dd></div>
       </dl>
 
-      {value && (
+      {value && !account.resolved && Math.abs(value.yesPrice - state.price) > STALE_GAP && (
+        <div className="rounded-lg border-2 border-ink p-3 text-sm">
+          <p className="flex flex-wrap items-center gap-2"><span className="label">Value check</span><span className="tag">Updating</span></p>
+          <p className="mt-1 text-muted">The YES price just moved to {pct(state.price)}. The value check is being worked out again at the new price.</p>
+        </div>
+      )}
+      {value && Math.abs(value.yesPrice - state.price) <= STALE_GAP && (
         <div className="rounded-lg border-2 border-ink p-3 text-sm">
           <p className="flex flex-wrap items-center gap-2"><span className="label">Value check</span><span className={`tag ${VERDICT_STYLE[value.verdict]}`}>Price {value.verdict}</span></p>
           <p className="mt-1">{value.words}</p>
