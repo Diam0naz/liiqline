@@ -1,0 +1,45 @@
+{
+  "ran": "2026-12-07T01:07:32.909Z",
+  "cluster": "devnet",
+  "base": "http://127.0.0.1:3005",
+  "agent": "41u6bfWS1xrxZnKD2bbypTvJXX1vwjF6Db47SmGQySDv",
+  "payTo": "5WJJj25oZ6H2Xjf5c3JDDyVSnLuAMWhEmoF9JUuDdLW8",
+  "results": [
+    {
+      "check": "1 the free index lists the paid endpoints",
+      "ok": true,
+      "detail": "/api/paid/odds $0.01, /api/paid/markets $0.01, /api/paid/checkup $0.02 · pay to 5WJJj25oZ6H2Xjf5c3JDDyVSnLuAMWhEmoF9JUuDdLW8"
+    },
+    {
+      "check": "2 without payment the answer is 402 with the price",
+      "ok": true,
+      "detail": "status 402; accepts 0.01 of 4zMM… to 5WJJ… or 0.01 of 3WQ8… to 5WJJ…"
+    },
+    {
+      "check": "3 paid crash odds for a tokenized stock",
+      "ok": true,
+      "detail": "status 200; Over the last year, NVDAX fell 5% within a day 3.8% of the time (likely 2.1%–6.0%).; agent paid 0.01 USDC, payee got 0.01; tx 5hpZQUX7J4qvJsEwgdCmjGLehhgTE6RsVufvZmmTWJWjVE8Y6fZYfmMZaWHJDDkCsnvkkYyQ7nNgsqJPnAkzHGKd"
+    },
+    {
+      "check": "4 paid list of open markets with value checks",
+      "ok": true,
+      "detail": "status 200; 1 open markets; agent paid 0.01 USDC, payee got 0.01; tx 3u37FrHHNro4PESo3WDa7rvvfPK9MoWstMqALnZQ9VkppnAq8KbWywx6MxWVfyz3Katb5ja5y1afqTFRtMzAuWr7"
+    },
+    {
+      "check": "5 paid position checkup",
+      "ok": true,
+      "detail": "status 200; 1 SOL perp position(s); agent paid 0.02 USDC, payee got 0.02; tx 4RrzCG81XJHLtsTQhN7Nd9JedXHU7XoTdinYez5FcaEH7hqo2UqtmymgJcRuCGfJzY9mLS7av8GDm45Hegw55kK4"
+    },
+    {
+      "check": "6 a bad request costs nothing",
+      "ok": true,
+      "detail": "status 400; agent balance 0.01 → 0.01"
+    },
+    {
+      "check": "7 the agent never needed SOL",
+      "ok": true,
+      "detail": "0 lamports: the facilitator paid every network fee"
+    }
+  ],
+  "passed": true
+}
