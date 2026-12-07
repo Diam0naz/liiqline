@@ -73,8 +73,8 @@ export interface MarketValue {
 const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
 export const VERDICT_WORDS: Record<Verdict, string> = { cheap: "looks cheap next to history", fair: "is in line with history", expensive: "looks expensive next to history" };
 
-/** Null for markets that aren't open for trading (ended, settled or touched). */
-export function marketValue(m: Loaded, solPrice: number, prices: readonly number[], nowS = Math.floor(Date.now() / 1000)): MarketValue | null {
+/** Null for markets that aren't open for trading (ended, settled or touched). `symbol` names the asset in the words. */
+export function marketValue(m: Loaded, solPrice: number, prices: readonly number[], nowS = Math.floor(Date.now() / 1000), symbol = "SOL"): MarketValue | null {
   if (!m.account || m.account.resolved || m.crash.touched || nowS >= m.crash.endTs) return null;
   const yesPrice = marketState(m.account, nowS).price;
   const fallNeeded = (solPrice - m.crash.strike) / solPrice;
@@ -88,8 +88,8 @@ export function marketValue(m: Loaded, solPrice: number, prices: readonly number
     history: { freq: o.freq, low: o.low, high: o.high, windows: o.windows, hits: o.hits, horizonHours: o.horizon },
     verdict,
     words: fallNeeded <= 0
-      ? `SOL is already at or below this line, so a touch is near certain; the market charges ${pct(yesPrice)}.`
-      : `The market charges ${pct(yesPrice)} for a touch. Over the last year SOL fell ${pct(fallNeeded)} within ${span} ${pct(o.freq)} of the time (likely ${pct(o.low)}–${pct(o.high)}), so this cover ${VERDICT_WORDS[verdict]}.`,
+      ? `${symbol} is already at or below this line, so a touch is near certain; the market charges ${pct(yesPrice)}.`
+      : `The market charges ${pct(yesPrice)} for a touch. Over the last year ${symbol} fell ${pct(fallNeeded)} within ${span} ${pct(o.freq)} of the time (likely ${pct(o.low)}–${pct(o.high)}), so this cover ${VERDICT_WORDS[verdict]}.`,
   };
 }
 

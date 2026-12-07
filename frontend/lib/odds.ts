@@ -6,7 +6,8 @@ import "server-only";
  */
 import { historicalOdds } from "@liqline/core";
 import { hourlyPrices, searchCoins } from "@liqline/data";
-import { HISTORY_DAYS } from "./checkup";
+import { SOL_USD_FEED, assetOfFeed, fetchMarkets, listCrashMarkets, readPythFeed } from "@liqline/markets";
+import { HISTORY_DAYS, HOURLY_NOTE, connection, marketValue, pmClient, type MarketValue } from "./checkup";
 
 export interface Asset { id: string; symbol: string; name: string; kind: "crypto" | "stock" }
 
@@ -88,4 +89,32 @@ export async function crashOdds(id: string, dropPct: number, hours: number): Pro
     source: `Data by CoinGecko API: hourly ${asset.symbol}/USD prices since ${new Date(h.fromMs).toISOString().slice(0, 10)}`,
     notes,
   };
+}
+
+export interface FeedMarketValue extends MarketValue { asset: string; kind: "crypto" | "stock"; price: number; priceAgeSeconds: number }
+
+/**
+ * The value check for open markets on feeds other than SOL/USD: each market's YES price next to how often its own
+ * asset fell that far in that much time, from that asset's CoinGecko history.
+ */
+export async function feedMarketValues() {
+  const conn = connection();
+  const nowS = Math.floor(Date.now() / 1000);
+  const open = (await listCrashMarkets(conn)).filter((c) => c.feed !== SOL_USD_FEED && !c.touched && nowS < c.endTs);
+  const accounts = await fetchMarkets(pmClient(), open.map((c) => c.market));
+  const values: FeedMarketValue[] = [];
+  for (const feed of [...new Set(open.map((c) => c.feed))]) {
+    const a = assetOfFeed(feed);
+    if (!a.coingecko) continue;
+    const [pyth, h] = await Promise.all([readPythFeed(conn, feed).catch(() => null), assetHistory(a.coingecko).catch(() => null)]);
+    if (!pyth || !h) continue;
+    open.forEach((crash, i) => {
+      if (crash.feed !== feed) return;
+      const account = accounts[i] ?? null;
+      const name = account ? Buffer.from(account.name).toString("utf8").replace(/\0+$/, "") : "";
+      const v = marketValue({ crash, account, name }, pyth.price, h.prices, nowS, a.symbol);
+      if (v) values.push({ ...v, asset: a.symbol, kind: a.kind, price: pyth.price, priceAgeSeconds: nowS - pyth.publishTime });
+    });
+  }
+  return { at: Date.now(), values, source: "Data by CoinGecko API: hourly prices for each asset, last 365 days. Live prices: Pyth (on-chain).", note: HOURLY_NOTE };
 }

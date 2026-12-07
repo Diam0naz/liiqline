@@ -6,7 +6,7 @@ import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { PublicKey } from "@solana/web3.js";
 import type { MarketAccount } from "@pm-amm/sdk";
 import { PmAmmClient } from "@pm-amm/sdk";
-import { PM_AMM, fetchMarkets, listSolMarkets, marketState, readPythSol, type CrashMarket, type MarketState, type PythPrice } from "@liqline/markets";
+import { PM_AMM, SOL_USD_FEED, fetchMarkets, listCrashMarkets, marketState, readPythFeed, readPythSol, type CrashMarket, type MarketState, type PythPrice } from "@liqline/markets";
 import { USDC } from "./config";
 
 export interface LiveMarket {
@@ -22,17 +22,20 @@ export interface LiveMarket {
   yes: number;
   no: number;
 }
-export interface MarketsData { markets: LiveMarket[]; pyth: PythPrice; usdc: number; sol: number; loadedAt: number }
+/** `pyth` is SOL/USD; `feeds` has the live Pyth price for every other feed in the list (null if unreadable). */
+export interface MarketsData { markets: LiveMarket[]; pyth: PythPrice; feeds: Record<string, PythPrice | null>; usdc: number; sol: number; loadedAt: number }
+/** "sol": the SOL/USD markets the cover pages work with. "other": markets on any other Pyth feed. */
+export type MarketScope = "sol" | "other";
 
 const POLL_MS = 20_000;
 
 export function parseName(name: string): { s0: number | null; strikePct: number | null } {
   const s0 = /\(from \$([\d.]+)\)/.exec(name)?.[1];
-  const k = /SOL -(\d+)%/.exec(name)?.[1];
+  const k = /^\S+ -(\d+)% to/.exec(name)?.[1];
   return { s0: s0 ? Number(s0) : null, strikePct: k ? Number(k) : null };
 }
 
-export function useMarkets(owner: PublicKey | null) {
+export function useMarkets(owner: PublicKey | null, scope: MarketScope = "sol") {
   const { connection } = useConnection();
   const [data, setData] = useState<MarketsData | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -44,9 +47,15 @@ export function useMarkets(owner: PublicKey | null) {
       const pm = PmAmmClient.readOnly(connection, PM_AMM, USDC);
       // Markets are never deleted on-chain, but one RPC node can lag behind another and miss a market
       // created a minute ago. Keep every market we've seen, so a card never blinks out and back.
-      for (const c of await listSolMarkets(connection)) known.current.set(c.market.toBase58(), c);
+      for (const c of await listCrashMarkets(connection)) if ((c.feed === SOL_USD_FEED) === (scope === "sol")) known.current.set(c.market.toBase58(), c);
       const crashes = [...known.current.values()].sort((x, y) => x.startTs - y.startTs);
-      const [accounts, pyth] = await Promise.all([fetchMarkets(pm, crashes.map((c) => c.market)), readPythSol(connection)]);
+      const otherFeeds = [...new Set(crashes.map((c) => c.feed).filter((f) => f !== SOL_USD_FEED))];
+      const [accounts, pyth, feedPrices] = await Promise.all([
+        fetchMarkets(pm, crashes.map((c) => c.market)),
+        readPythSol(connection),
+        Promise.all(otherFeeds.map((f) => readPythFeed(connection, f).catch(() => null))),
+      ]);
+      const feeds = Object.fromEntries(otherFeeds.map((f, i) => [f, feedPrices[i] ?? null]));
       const rows = crashes.flatMap((crash, i) => {
         const account = accounts[i] ?? lastAccounts.current.get(crash.market.toBase58());
         if (!account) return [];
@@ -66,12 +75,12 @@ export function useMarkets(owner: PublicKey | null) {
         sol = lamports / 1e9;
         rows.forEach((r, i) => { r.yes = amount(1 + 2 * i); r.no = amount(2 + 2 * i); });
       }
-      setData({ markets: rows.reverse(), pyth, usdc, sol, loadedAt: Date.now() });
+      setData({ markets: rows.reverse(), pyth, feeds, usdc, sol, loadedAt: Date.now() });
       setError(null);
     } catch (e) {
       setError(friendlyError(e));
     }
-  }, [connection, owner]);
+  }, [connection, owner, scope]);
 
   useEffect(() => {
     void load();
