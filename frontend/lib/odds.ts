@@ -2,7 +2,7 @@ import "server-only";
 /**
  * Crash odds for any asset CoinGecko prices hourly: crypto and tokenized stocks (xStocks).
  * "How often did X fall Y% within Z hours over the last year?" from hourly CoinGecko prices, with a 95% range.
- * Information only: Liqline's cover markets settle from Pyth and run on SOL and BTC (see the Markets page).
+ * Information only: Liqline's cover markets settle from Pyth and run on SOL, BTC and ETH (on the app page).
  */
 import { historicalOdds } from "@liqline/core";
 import { hourlyPrices, searchCoins } from "@liqline/data";
@@ -89,7 +89,7 @@ export async function crashOdds(id: string, dropPct: number, hours: number): Pro
   const since = historyDays >= 360 ? "Over the last year" : `Over the ${historyDays} days CoinGecko has hourly prices for`;
   const notes = ["Hourly prices miss falls that recover within the hour, so the real rate is likely a little higher."];
   if (asset.kind === "stock") notes.push(`${asset.symbol} is a token that trades around the clock on Solana; the share behind it trades only in market hours, so nights and weekends move differently.`);
-  notes.push(asset.id === "solana" || asset.id === "bitcoin" ? "This is information; Liqline's cover markets for this asset are on the Markets page." : "This is information, not a market: Liqline runs cover markets on SOL and BTC for now.");
+  notes.push(["solana", "bitcoin", "ethereum"].includes(asset.id) ? "This is information; Liqline's cover markets for this asset are on the app page, with the asset picked." : "This is information, not a market: Liqline runs cover markets on SOL, BTC and ETH.");
   return {
     asset, dropPct, hours, freq: o.freq, low: o.low, high: o.high, hits: o.hits, windows: o.windows,
     historyDays, historyFrom: new Date(h.fromMs).toISOString().slice(0, 10), lastPrice: h.prices[h.prices.length - 1]!,

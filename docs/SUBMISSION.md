@@ -32,7 +32,7 @@ AI AGENTS
 - Paid API for other agents over x402: crash odds ($0.01), every open market with its value check ($0.01), and a wallet checkup ($0.02), paid in USDC on Solana. The facilitator pays the network fee, so an agent needs no SOL, and a failed request costs nothing. Each endpoint is listed for x402 Bazaar discovery.
 
 BEYOND SOL
-Markets can now settle on any Pyth feed, fixed for the market's life: a SOL price can never settle a BTC market. On feeds other than SOL, Pyth's whole confidence band must reach the line, so one thin trade can't fake a crash. BTC markets run daily. Tokenized-stock markets are built and tested, and open as soon as Pyth's on-chain stock prices update. The Markets page shows which assets are live.
+Markets can now settle on any Pyth feed, fixed for the market's life: a SOL price can never settle a BTC market. On feeds other than SOL, Pyth's whole confidence band must reach the line, so one thin trade can't fake a crash. BTC and ETH markets run daily. Tokenized-stock markets are built and tested, and open as soon as Pyth's on-chain stock prices update. The Markets page shows which assets are live.
 
 TESTED ON DEVNET, WITH RECORDS IN THE REPO
 - Full flow in a real browser: buy cover, prove a crash with a live Pyth price, settle, claim.
