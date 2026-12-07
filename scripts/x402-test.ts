@@ -45,7 +45,7 @@ async function balanceAfter(owner: PublicKey, before: number, expect: number) {
 async function main() {
   if ((await conn.getGenesisHash()) !== CLUSTERS.devnet.genesis) throw new Error("not devnet");
   const index = await (await fetch(`${BASE}/api/paid`)).json() as { payTo: string; network: string; endpoints: { path: string; price_usd: number }[] };
-  check("1 the free index lists the paid endpoints", index.endpoints?.length === 3 && index.network === NETWORK,
+  check("1 the free index lists the paid endpoints", index.endpoints?.length === 4 && index.network === NETWORK,
     index.endpoints.map((e) => `${e.path} $${e.price_usd}`).join(", ") + ` · pay to ${index.payTo}`);
   const payTo = new PublicKey(index.payTo);
 

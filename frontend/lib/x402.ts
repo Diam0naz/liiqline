@@ -43,7 +43,9 @@ export const CATALOG = [
   { path: "/api/paid/odds", cents: 1, query: "asset (name, symbol or CoinGecko id: SOL, BTC, ETH, NVDAx, TSLAx, SPYx…), drop (percent, 1–50), hours (1–168)",
     returns: "How often the asset fell that far within that many hours over the last year, from CoinGecko hourly prices, with a 95% range." },
   { path: "/api/paid/markets", cents: 1, query: "none",
-    returns: "Every open Liqline crash market (SOL, BTC, tokenized stocks…) with its YES price, the fall needed, and a value check against that asset's history: cheap, fair or expensive." },
+    returns: "Every open Liqline crash market (SOL, BTC, ETH, tokenized stocks…) with its YES price, the fall needed, and a value check against that asset's history: cheap, fair or expensive." },
   { path: "/api/paid/checkup", cents: 2, query: "wallet (a Solana address)",
     returns: "The wallet's SOL, BTC and ETH perp positions on Jupiter Perps: liquidation price, room before liquidation, how often that asset fell that far in a day, and the cover on the same asset that would pay first." },
+  { path: "/api/paid/cover", cents: 3, query: "wallet (Solana address with a Jupiter Perps long); optional buyer (who signs, default wallet), asset (SOL, BTC or ETH), shares, max_usdc",
+    returns: "An unsigned devnet transaction that buys the crash cover sized to the position (YES shares in the market on the same asset), with the value check. The buyer signs and sends it; nothing is sent for you." },
 ];

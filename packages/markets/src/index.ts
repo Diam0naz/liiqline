@@ -65,6 +65,50 @@ export async function listSolMarkets(conn: Connection): Promise<CrashMarket[]> {
   return (await listCrashMarkets(conn)).filter((c) => c.feed === SOL_USD_FEED);
 }
 
+/** Slippage for a buy: 1% normally, wider near the end, where the pool's liquidity shrinks fastest (see Liqline.swap). */
+export function slippageFor(secondsLeft: number): number {
+  return secondsLeft < 30 * 60 ? 500 : secondsLeft < 3 * 3600 ? 200 : 100;
+}
+
+/** Why a cover buy can't be built: the caller's fault or the market's state, never a server fault. */
+export class CoverBuyError extends Error {}
+
+/**
+ * An unsigned buy of YES with `usdcIn` raw USDC from `buyer`, ready for the buyer to sign and send: compute budget,
+ * the buyer's USDC/YES/NO accounts (created if missing), and the swap with its minimum output taken from a dry run
+ * on the chain now. The blockhash is fresh, so the transaction must be signed and sent within about a minute.
+ */
+export async function coverBuyTransaction(conn: Connection, pm: PmAmmClient, buyer: PublicKey, market: PublicKey, usdcIn: number, slippageBps: number) {
+  if (!(usdcIn > 0)) throw new CoverBuyError("nothing to spend");
+  const usdc = pm.collateralMint, yesMint = pm.yesMint(market);
+  const yesAta = getAssociatedTokenAddressSync(yesMint, buyer);
+  const have = await conn.getTokenAccountBalance(getAssociatedTokenAddressSync(usdc, buyer)).then((b) => Number(b.value.amount)).catch(() => 0);
+  if (have < usdcIn) throw new CoverBuyError(`the buyer ${buyer.toBase58()} holds ${(have / 1e6).toFixed(2)} USDC (mint ${usdc.toBase58()}) and this buy needs ${(usdcIn / 1e6).toFixed(2)}`);
+  const build = async (minOutput: number) => [
+    ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }), // same limit as the app's swaps
+    ...[usdc, yesMint, pm.noMint(market)].map((mint) => createAssociatedTokenAccountIdempotentInstruction(buyer, getAssociatedTokenAddressSync(mint, buyer), buyer, mint)),
+    await pm.ix.swap({ signer: buyer, market, direction: "usdcToYes", amountIn: usdcIn, minOutput }),
+  ];
+  const { blockhash, lastValidBlockHeight } = await conn.getLatestBlockhash("confirmed");
+  const compile = async (minOutput: number) => new VersionedTransaction(new TransactionMessage({ payerKey: buyer, recentBlockhash: blockhash, instructions: await build(minOutput) }).compileToV0Message());
+  const [before, sim] = await Promise.all([
+    conn.getTokenAccountBalance(yesAta).then((b) => Number(b.value.amount)).catch(() => 0),
+    conn.simulateTransaction(await compile(0), { sigVerify: false, replaceRecentBlockhash: true, accounts: { encoding: "base64", addresses: [yesAta.toBase58()] } }),
+  ]);
+  if (sim.value.err) {
+    const log = sim.value.logs?.filter((l) => l.includes("Error Message") || l.includes("failed") || l.includes("insufficient")).pop();
+    throw new CoverBuyError(`the pool would refuse this buy${log ? `: ${log.replace(/^Program log: /, "")}` : ""}`);
+  }
+  const data = sim.value.accounts?.[0]?.data;
+  const bytes = data ? Buffer.from(data[0] ?? "", "base64") : Buffer.alloc(0);
+  if (bytes.length < 72) throw new Error("could not read the dry run's result");
+  const expected = Number(bytes.readBigUInt64LE(64)) - before;
+  if (expected <= 0) throw new CoverBuyError("the pool would pay nothing for this buy");
+  const minOutput = Math.floor((expected * (10_000 - slippageBps)) / 10_000);
+  const tx = await compile(minOutput);
+  return { transaction: Buffer.from(tx.serialize()).toString("base64"), expectedShares: expected, minShares: minOutput, blockhash, lastValidBlockHeight, computeUnits: sim.value.unitsConsumed ?? null };
+}
+
 export class Liqline {
   readonly program: Program;
   readonly pm: PmAmmClient;
