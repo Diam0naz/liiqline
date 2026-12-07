@@ -1,8 +1,8 @@
 {
-  "ran": "2026-12-07T16:22:52.314Z",
+  "ran": "2026-12-07T17:04:07.799Z",
   "cluster": "devnet",
-  "base": "http://127.0.0.1:3005",
-  "agent": "E6rMpjZf9VgvnYa6jn3QwFi7DhTPqFydSPyZMhKjvGVU",
+  "base": "https://liqline-rose.vercel.app",
+  "agent": "8B8s5AZFvcNJgdFjkrnjHkpMRhHoYSPf2QvkKciWBUGF",
   "payTo": "5WJJj25oZ6H2Xjf5c3JDDyVSnLuAMWhEmoF9JUuDdLW8",
   "results": [
     {
@@ -18,17 +18,17 @@
     {
       "check": "3 paid crash odds for a tokenized stock",
       "ok": true,
-      "detail": "status 200; Over the last year, NVDAX fell 5% within a day 3.8% of the time (likely 1.9%–5.7%).; agent paid 0.01 USDC, payee got 0.01; tx 5spyszz1RRjjsGRpYye1DcGBiFp77nkQuBhqfYrRCrGwmphjuAXcKQQNv1E8aYmJCUi9mUFiHjxS6ELDqP4nocD3"
+      "detail": "status 200; Over the last year, NVDAX fell 5% within a day 3.8% of the time (likely 2.1%–6.0%).; agent paid 0.01 USDC, payee got 0.01; tx Ux1jbJmTGwUhAZX14sEqtxYZbd38cZ9b7gVLtffZTVvZdDWB7khHXi9ZRxcPLHRuHupWmrXkRJndvsPTcDw2ynh"
     },
     {
       "check": "4 paid list of open markets with value checks",
       "ok": true,
-      "detail": "status 200; 0 open markets; agent paid 0.01 USDC, payee got 0.01; tx 4jtoU3wez9gxjVyg6ZscVn8WX1MAr79kq7URvFuNdUiGBeCDfBdKMgd36ZzvZK7hwsoJLbt1ZJg6jxs23jjv1SR8"
+      "detail": "status 200; 2 open markets; agent paid 0.01 USDC, payee got 0.01; tx oDpkdzb8KfmPukX7JQqhyP6b6zxLxLnjRJSJQTJkzpxvNzELRUGkwz3ubL8xZLzGaZRczttLcMrB6NStRYwr5xP"
     },
     {
       "check": "5 paid position checkup",
       "ok": true,
-      "detail": "status 200; 1 SOL perp position(s); agent paid 0.02 USDC, payee got 0.02; tx 2xXRTUCB1GGEpmWuLkvCXakVfWNvvamLqTopEun8UT5EUJ3ezLyfmutZ4dF8UZ9eXvWtEUmj7v8KSiPdvRo2jvb5"
+      "detail": "status 200; 1 SOL perp position(s); agent paid 0.02 USDC, payee got 0.02; tx 3qq7MygqvkBxkZwzXXvagfntpV7koXZyL8Lh6Hxeuow1wovEdeQEL5HjfcpefNS1fxQVAKCMhVPid8FECrFyx2Uf"
     },
     {
       "check": "6 a bad request costs nothing",

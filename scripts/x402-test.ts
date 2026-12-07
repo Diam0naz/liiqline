@@ -7,18 +7,18 @@
  */
 import fs from "node:fs";
 import { createAssociatedTokenAccountIdempotentInstruction, createTransferCheckedInstruction, getAccount, getAssociatedTokenAddressSync } from "@solana/spl-token";
-import { Connection, Keypair, PublicKey, Transaction, sendAndConfirmTransaction } from "@solana/web3.js";
+import { Keypair, PublicKey, Transaction, sendAndConfirmTransaction } from "@solana/web3.js";
 import { createKeyPairSignerFromBytes } from "@solana/kit";
 import { x402Client } from "@x402/core/client";
 import { decodePaymentResponseHeader, wrapFetchWithPayment } from "@x402/fetch";
 import { toClientSvmSigner } from "@x402/svm";
 import { ExactSvmScheme } from "@x402/svm/exact/client";
-import { CLUSTERS } from "../packages/markets/src/index";
+import { CLUSTERS, failoverConnection, rpcEndpoints } from "../packages/markets/src/index";
 
 const BASE = process.env.BASE || "http://localhost:3005";
-/** The project's RPC from .env if there is one (the public devnet RPC rate-limits balance reads). */
-const rpcUrl = process.env.NEXT_PUBLIC_RPC_URL || (fs.existsSync(".env") ? fs.readFileSync(".env", "utf8").split("\n").find((l) => l.startsWith("NEXT_PUBLIC_RPC_URL="))?.slice(20).trim().replace(/^["']|["']$/g, "") : "") || "https://api.devnet.solana.com";
-const conn = new Connection(rpcUrl, "confirmed");
+/** The project's RPC providers from .env, with failover (the public devnet RPC rate-limits balance reads). */
+if (fs.existsSync(".env")) process.loadEnvFile(".env");
+const { conn } = failoverConnection(rpcEndpoints(process.env, "devnet"));
 const USDC = CLUSTERS.devnet.usdc;
 const NETWORK = `solana:${CLUSTERS.devnet.genesis.slice(0, 32)}` as const;
 const keeper = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync(".keys/devnet-keeper.json", "utf8")) as number[]));
