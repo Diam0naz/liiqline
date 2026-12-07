@@ -12,7 +12,7 @@ import { ComputeBudgetProgram, Connection, Keypair, PublicKey, SystemProgram, SY
 import { METAPLEX_PROGRAM_ID } from "@pm-amm/sdk";
 import {
   CLUSTERS, FEED_ASSETS, GRACE_SECS, Liqline, PM_AMM, SOL_USD_FEED, authorityPda, crashPda, feedPda, listCrashMarkets,
-  pushFeedAccount, readPythFeed, toE8,
+  pushFeedAccount, readPythFeed, toE8, hideKeys,
 } from "../packages/markets/src/index";
 
 const conn = new Connection(process.env.NEXT_PUBLIC_RPC_URL || "https://api.devnet.solana.com", {
@@ -33,7 +33,7 @@ const results: { check: string; ok: boolean; detail: string }[] = [];
 const check = (name: string, ok: boolean, detail: string) => { results.push({ check: name, ok, detail }); console.log(`${ok ? "  ok  " : "  NO  "} ${name}: ${detail}`); };
 const errText = (e: unknown) => {
   const logs = (e as { transactionLogs?: string[]; logs?: string[] }).transactionLogs ?? (e as { logs?: string[] }).logs;
-  return (logs?.filter((l) => /Error|failed/i.test(l)).join(" | ") || (e instanceof Error ? e.message : String(e))).split("api-key=")[0]!.slice(0, 260);
+  return hideKeys(logs?.filter((l) => /Error|failed/i.test(l)).join(" | ") || (e instanceof Error ? e.message : String(e))).slice(0, 260);
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Chain time; waits out network drops of up to about 5 minutes (the test spends most of its time waiting). */

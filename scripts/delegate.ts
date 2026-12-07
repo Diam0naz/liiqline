@@ -19,7 +19,7 @@ import {
 } from "@solana/spl-token";
 import { ComputeBudgetProgram, Connection, Keypair, PublicKey, SystemProgram, Transaction, sendAndConfirmTransaction, type TransactionInstruction } from "@solana/web3.js";
 import { PmAmmClient } from "@pm-amm/sdk";
-import { CLUSTERS, PM_AMM, listCrashMarkets } from "../packages/markets/src/index";
+import { CLUSTERS, PM_AMM, listCrashMarkets, hideKeys } from "../packages/markets/src/index";
 
 const conn = new Connection(process.env.NEXT_PUBLIC_RPC_URL || "https://api.devnet.solana.com", {
   commitment: "confirmed",
@@ -40,7 +40,7 @@ const results: { check: string; ok: boolean; detail: string }[] = [];
 const check = (check: string, ok: boolean, detail: string) => { results.push({ check, ok, detail }); console.log(`${ok ? "  ok  " : "  NO  "} ${check}: ${detail}`); };
 const errText = (e: unknown) => {
   const s = String((e as { transactionLogs?: string[] }).transactionLogs?.filter((l) => /Error|failed|insufficient|owner/i.test(l)).join(" | ") || (e instanceof Error ? e.message : e));
-  return s.split("api-key=")[0]!.slice(0, 300);
+  return hideKeys(s).slice(0, 300);
 };
 const send = (ixs: TransactionInstruction[], signers: Keypair[]) =>
   sendAndConfirmTransaction(conn, new Transaction().add(ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }), ...ixs), signers, { commitment: "confirmed" });

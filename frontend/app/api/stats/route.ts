@@ -6,6 +6,7 @@ import { NextResponse } from "next/server";
 import { Connection, PublicKey, type ParsedTransactionWithMeta, type TokenBalance } from "@solana/web3.js";
 import { CLUSTERS, crashPda, listCrashMarkets, PM_AMM, type Cluster } from "@liqline/markets";
 import { PmAmmClient } from "@pm-amm/sdk";
+import { hideKeys } from "@liqline/markets";
 
 export const dynamic = "force-dynamic";
 const TTL = 300_000;
@@ -99,6 +100,6 @@ export async function GET() {
   } catch (e) {
     // Serve the last good result rather than an error, marked as old.
     if (cache) return NextResponse.json({ ...(cache.body as object), stale: true });
-    return NextResponse.json({ error: e instanceof Error ? e.message.split("api-key=")[0] : "stats failed" }, { status: 502 });
+    return NextResponse.json({ error: e instanceof Error ? hideKeys(e.message) : "stats failed" }, { status: 502 });
   }
 }

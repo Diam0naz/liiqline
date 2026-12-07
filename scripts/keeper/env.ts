@@ -3,7 +3,7 @@ import fs from "node:fs";
 import bs58 from "bs58";
 import { AnchorProvider, Wallet } from "@anchor-lang/core";
 import { Connection, Keypair } from "@solana/web3.js";
-import { CLUSTERS, Liqline, type Cluster } from "../../packages/markets/src/index";
+import { CLUSTERS, Liqline, type Cluster, hideKeys } from "../../packages/markets/src/index";
 
 export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 export const log = (event: string, data: Record<string, unknown> = {}) =>
@@ -47,7 +47,8 @@ export async function chainNow(conn: Connection): Promise<number> {
 
 /** Hide secrets from anything printed. */
 export function redact(s: unknown): string {
-  return [process.env.HELIUS_API_KEY, process.env.COINGECKO_API_KEY, process.env.KEEPER_KEYPAIR]
+  const text = [process.env.KEEPER_RPC_URL, process.env.NEXT_PUBLIC_RPC_URL, process.env.HELIUS_API_KEY, process.env.ALCHEMY_API_KEY, process.env.COINGECKO_API_KEY, process.env.KEEPER_KEYPAIR]
     .filter((k): k is string => !!k && k.length > 8)
     .reduce((t, k) => t.split(k).join("***"), String(s instanceof Error ? s.stack ?? s.message : s));
+  return hideKeys(text);
 }

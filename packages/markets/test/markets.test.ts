@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PublicKey } from "@solana/web3.js";
-import { FEED_ASSETS, assetOfFeed, dailyMarketId, decodeCrash, decodeFeed, decodePythPrice, marketName, pushFeedAccount, toE8, SOL_USD_FEED } from "../src/pure";
+import { FEED_ASSETS, assetOfFeed, hideKeys, dailyMarketId, decodeCrash, decodeFeed, decodePythPrice, marketName, pushFeedAccount, toE8, SOL_USD_FEED } from "../src/pure";
 
 describe("helpers", () => {
   it("daily id", () => expect(dailyMarketId(new Date(Date.UTC(2026, 11, 5, 14)), 5)).toBe(2026120505));
@@ -60,4 +60,12 @@ describe("feed registry", () => {
     expect(n).toBe("GOOGLx -5% to $166.22 by 12-05 14:00 UTC (from $174.97)");
     expect(Buffer.byteLength(n)).toBeLessThanOrEqual(64);
   });
+});
+
+describe("hideKeys", () => {
+  it("hides Helius and Alchemy keys, keeps the rest", () => {
+    const t = hideKeys("429 from https://devnet.helius-rpc.com/?api-key=abcd-1234-efgh and https://solana-devnet.g.alchemy.com/v2/Xy_9abcdefghijklmnop: max usage reached");
+    expect(t).toBe("429 from https://devnet.helius-rpc.com/?api-key=*** and https://solana-devnet.g.alchemy.com/v2/***: max usage reached");
+  });
+  it("leaves ordinary text alone", () => expect(hideKeys("Price is above the strike")).toBe("Price is above the strike"));
 });

@@ -10,6 +10,7 @@ import { HISTORY_SOURCE, HOURLY_NOTE, checkup, marketValue, solHistory } from "@
 import { readVault, vaultBuy, verifySession } from "@/lib/vault";
 import { crashOdds, listAssets } from "@/lib/odds";
 import type { ActionKind, AgentAction, AgentUiStep, ChatContext, Page, PositionShape, Section } from "./types";
+import { hideKeys } from "@liqline/markets";
 
 /**
  * The assistant's tools, in a provider-neutral shape (each model adapter converts them). Ported from Rift.
@@ -325,7 +326,7 @@ export async function runTool(name: string, args: Record<string, unknown>, ctx: 
         return { error: `Unknown tool ${name}` };
     }
   } catch (e) {
-    return { error: e instanceof Error ? e.message.split("api-key=")[0] : String(e) };
+    return { error: e instanceof Error ? hideKeys(e.message) : String(e) };
   }
 }
 

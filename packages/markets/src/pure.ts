@@ -1,6 +1,14 @@
 /** Liqline helpers with no chain I/O (unit-tested). */
 import { PublicKey } from "@solana/web3.js";
 
+/**
+ * Hide RPC and API keys in any text: Helius-style "?api-key=KEY" and Alchemy-style "/v2/KEY" URLs.
+ * Use on every error message that can reach a screen or a log.
+ */
+export function hideKeys(text: string): string {
+  return text.replace(/(api-key=)[^&\s"'`]+/gi, "$1***").replace(/(\/v[23]\/)[A-Za-z0-9_-]{12,}/g, "$1***");
+}
+
 export const SOL_USD_FEED = "ef0d8b6fda2ceba41da15d4095d1da392a0d2f8ed0c6c7bc0f4cfac8c280b56d";
 export const CRASH_DISCRIMINATOR = Buffer.from([243, 133, 120, 125, 2, 42, 111, 202]);
 export const FEED_DISCRIMINATOR = Buffer.from([211, 226, 207, 240, 105, 205, 231, 229]);

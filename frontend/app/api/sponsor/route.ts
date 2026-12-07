@@ -9,6 +9,7 @@ import bs58 from "bs58";
 import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transaction, sendAndConfirmTransaction } from "@solana/web3.js";
 import { CLUSTERS } from "@liqline/markets";
 import { CLUSTER, RPC_URL } from "@/lib/config";
+import { hideKeys } from "@liqline/markets";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -97,6 +98,6 @@ export async function POST(req: Request) {
     // The send failed, so don't count it against the limits.
     byIp.set(ip, mine);
     all.splice(all.lastIndexOf(now), 1);
-    return fail(`Sending SOL failed: ${e instanceof Error ? e.message.split("api-key=")[0]!.slice(0, 200) : "unknown"}`, 502);
+    return fail(`Sending SOL failed: ${e instanceof Error ? hideKeys(e.message).slice(0, 200) : "unknown"}`, 502);
   }
 }

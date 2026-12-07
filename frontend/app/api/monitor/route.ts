@@ -10,6 +10,7 @@ import { PmAmmClient } from "@pm-amm/sdk";
 import { CLUSTERS, GRACE_SECS, PM_AMM, fetchMarkets, listSolMarkets, marketState, readPythSol, type Cluster } from "@liqline/markets";
 import { priceRange } from "@liqline/data";
 import { KEEPER_ADDRESS, SPONSOR_ADDRESS } from "@/lib/config";
+import { hideKeys } from "@liqline/markets";
 
 export const dynamic = "force-dynamic";
 
@@ -112,6 +113,6 @@ export async function GET() {
     chainCache = { at: Date.now(), body };
     return NextResponse.json(body);
   } catch (e) {
-    return NextResponse.json({ error: e instanceof Error ? e.message.split("api-key=")[0] : "monitor failed" }, { status: 502 });
+    return NextResponse.json({ error: e instanceof Error ? hideKeys(e.message) : "monitor failed" }, { status: 502 });
   }
 }

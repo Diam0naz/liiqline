@@ -8,7 +8,7 @@ import fs from "node:fs";
 import { AnchorProvider, Wallet } from "@anchor-lang/core";
 import { createAssociatedTokenAccountIdempotentInstruction, createTransferCheckedInstruction, getAccount, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { ComputeBudgetProgram, Connection, Keypair, PublicKey, SystemProgram, Transaction, sendAndConfirmTransaction, type TransactionInstruction } from "@solana/web3.js";
-import { CLUSTERS, GRACE_SECS, Liqline, listCrashMarkets, readPythSol } from "../packages/markets/src/index";
+import { CLUSTERS, GRACE_SECS, Liqline, listCrashMarkets, readPythSol, hideKeys } from "../packages/markets/src/index";
 
 const conn = new Connection(process.env.NEXT_PUBLIC_RPC_URL || "https://api.devnet.solana.com", {
   commitment: "confirmed",
@@ -28,7 +28,7 @@ const results: { check: string; ok: boolean; detail: string }[] = [];
 const check = (name: string, ok: boolean, detail: string) => { results.push({ check: name, ok, detail }); console.log(`${ok ? "  ok  " : "  NO  "} ${name}: ${detail}`); };
 const errText = (e: unknown) => {
   const logs = (e as { transactionLogs?: string[]; logs?: string[] }).transactionLogs ?? (e as { logs?: string[] }).logs;
-  return (logs?.filter((l) => /Error|failed/i.test(l)).join(" | ") || (e instanceof Error ? e.message : String(e))).split("api-key=")[0]!.slice(0, 260);
+  return hideKeys(logs?.filter((l) => /Error|failed/i.test(l)).join(" | ") || (e instanceof Error ? e.message : String(e))).slice(0, 260);
 };
 const send = (ixs: TransactionInstruction[], signers: Keypair[]) =>
   sendAndConfirmTransaction(conn, new Transaction().add(ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }), ...ixs), signers, { commitment: "confirmed" });

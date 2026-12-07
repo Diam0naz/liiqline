@@ -3,6 +3,8 @@
  * The raw text still goes to the browser console for debugging.
  */
 
+import { hideKeys } from "@liqline/markets";
+
 const PM_AMM = "GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y";
 const LIQLINE = "A6rdknGB7Xi6DyvtHJXkYttexem7JPturzeW5g82b8Dk";
 
@@ -88,10 +90,11 @@ export function friendlyError(e: unknown): string {
   if (/Simulation failed|simulation failed/i.test(text)) return "The network rejected this transaction in a dry run, so nothing was sent. Refresh and try again.";
 
   // Our own messages are already plain sentences: keep them, without stack noise or API keys.
-  const msg = (e instanceof Error ? e.message : typeof e === "string" ? e : "").split("api-key=")[0]!.trim();
+  if (/\b429\b|max usage reached|Too Many Requests|rate limit/i.test(text)) return "The network provider we read the chain through is busy or over its limit right now. Try again in a minute.";
+  const msg = hideKeys(e instanceof Error ? e.message : typeof e === "string" ? e : "").trim();
   if (msg && msg.length <= 160 && !/0x[0-9a-f]{3,}|\bat\b.*:\d+:\d+|is not a function|undefined|null/i.test(msg)) {
     return msg.charAt(0).toUpperCase() + msg.slice(1) + (/[.!?]$/.test(msg) ? "" : ".");
   }
-  const detail = (e instanceof Error ? `${e.name}: ${e.message}` : String(e)).split("api-key=")[0]!.replace(/\s+/g, " ").slice(0, 120);
+  const detail = hideKeys(e instanceof Error ? `${e.name}: ${e.message}` : String(e)).replace(/\s+/g, " ").slice(0, 120);
   return `Something went wrong. Refresh the page and try again. If it keeps happening, tell us what you were doing. (Details: ${detail})`;
 }
