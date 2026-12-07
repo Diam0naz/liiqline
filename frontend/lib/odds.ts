@@ -36,6 +36,14 @@ export function listAssets(): Promise<Asset[]> {
   return list;
 }
 
+/** Find an asset by CoinGecko id, symbol or name ("nvidia-xstock", "NVDAx", "nvidia"). */
+export async function findAsset(query: string): Promise<Asset | undefined> {
+  const q = query.trim().toLowerCase(), norm = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (!q) return undefined;
+  const list = await listAssets();
+  return list.find((x) => x.id === q) ?? list.find((x) => norm(x.symbol) === norm(q)) ?? list.find((x) => norm(x.name).includes(norm(q)) || x.id.includes(norm(q)));
+}
+
 const histories = new Map<string, { at: number; prices: Promise<{ prices: number[]; fromMs: number; toMs: number }> }>();
 /** Up to a year of hourly prices for one asset, cached for an hour on this instance and in Next.js' data cache. */
 export function assetHistory(id: string) {
