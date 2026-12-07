@@ -7,6 +7,7 @@ import { Connection, PublicKey, type ParsedTransactionWithMeta, type TokenBalanc
 import { CLUSTERS, crashPda, listCrashMarkets, PM_AMM, type Cluster } from "@liqline/markets";
 import { PmAmmClient } from "@pm-amm/sdk";
 import { hideKeys } from "@liqline/markets";
+import { serverConnection } from "@/lib/rpc";
 
 export const dynamic = "force-dynamic";
 const TTL = 300_000;
@@ -46,18 +47,9 @@ function vaultDelta(t: ParsedTransactionWithMeta, vault: string): number {
 export async function GET() {
   if (cache && Date.now() - cache.at < TTL) return NextResponse.json(cache.body);
   const cluster = (process.env.NEXT_PUBLIC_CLUSTER || "devnet") as Cluster;
-  const rpc = process.env.KEEPER_RPC_URL || process.env.NEXT_PUBLIC_RPC_URL;
-  if (!rpc) return NextResponse.json({ error: "no RPC configured" }, { status: 503 });
   try {
-    const conn = new Connection(rpc, {
-      commitment: "confirmed",
-      // Retry dropped calls: this route makes many, and one failure shouldn't blank the page.
-      fetch: async (url, init) => {
-        for (let i = 0; ; i++) {
-          try { return await fetch(url, init); } catch (e) { if (i >= 4) throw e; await new Promise((r) => setTimeout(r, 1000 * (i + 1))); }
-        }
-      },
-    });
+    // Every call goes through failover, which skips a provider that is down or over its limit.
+    const conn = serverConnection();
     const pm = PmAmmClient.readOnly(conn, PM_AMM, CLUSTERS[cluster].usdc);
     const markets = [];
     for (const c of await listCrashMarkets(conn)) {

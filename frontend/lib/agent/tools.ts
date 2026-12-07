@@ -11,6 +11,7 @@ import { readVault, vaultBuy, verifySession } from "@/lib/vault";
 import { crashOdds, listAssets } from "@/lib/odds";
 import type { ActionKind, AgentAction, AgentUiStep, ChatContext, Page, PositionShape, Section } from "./types";
 import { hideKeys } from "@liqline/markets";
+import { serverConnection } from "@/lib/rpc";
 
 /**
  * The assistant's tools, in a provider-neutral shape (each model adapter converts them). Ported from Rift.
@@ -90,9 +91,7 @@ export const TOOLS: ToolDef[] = [
 const cluster = () => (process.env.NEXT_PUBLIC_CLUSTER || "devnet") as Cluster;
 let conn: Connection | null = null;
 function connection(): Connection {
-  const rpc = process.env.KEEPER_RPC_URL || process.env.NEXT_PUBLIC_RPC_URL;
-  if (!rpc) throw new Error("no RPC configured on the server");
-  return (conn ??= new Connection(rpc, "confirmed"));
+  return (conn ??= serverConnection());
 }
 const pm = () => PmAmmClient.readOnly(connection(), PM_AMM, CLUSTERS[cluster()].usdc);
 

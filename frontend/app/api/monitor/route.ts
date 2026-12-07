@@ -11,6 +11,7 @@ import { CLUSTERS, GRACE_SECS, PM_AMM, fetchMarkets, listSolMarkets, marketState
 import { priceRange } from "@liqline/data";
 import { KEEPER_ADDRESS, SPONSOR_ADDRESS } from "@/lib/config";
 import { hideKeys } from "@liqline/markets";
+import { serverConnection } from "@/lib/rpc";
 
 export const dynamic = "force-dynamic";
 
@@ -39,10 +40,8 @@ async function chart(): Promise<[number, number][] | null> {
 export async function GET() {
   if (chainCache && Date.now() - chainCache.at < CHAIN_TTL) return NextResponse.json(chainCache.body);
   const cluster = (process.env.NEXT_PUBLIC_CLUSTER || "devnet") as Cluster;
-  const rpc = process.env.KEEPER_RPC_URL || process.env.NEXT_PUBLIC_RPC_URL;
-  if (!rpc) return NextResponse.json({ error: "no RPC configured" }, { status: 503 });
   try {
-    const conn = new Connection(rpc, "confirmed");
+    const conn = serverConnection();
     const usdc = CLUSTERS[cluster].usdc;
     const pm = PmAmmClient.readOnly(conn, PM_AMM, usdc);
     const keeper = new PublicKey(KEEPER_ADDRESS), sponsor = new PublicKey(SPONSOR_ADDRESS);

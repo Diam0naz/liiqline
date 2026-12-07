@@ -132,7 +132,8 @@ cd frontend && pnpm dev       # http://localhost:3000
 |---|---|
 | `NEXT_PUBLIC_CLUSTER` | `devnet` or `mainnet-beta` |
 | `NEXT_PUBLIC_RPC_URL` | Solana RPC URL. We use Alchemy: `https://solana-devnet.g.alchemy.com/v2/<key>`. Browsers see it, so restrict the key to the site's domain. Errors never show the key. |
-| `KEEPER_RPC_URL` | The keeper's RPC (CI secret). Can be the same Alchemy URL, or a second key so the site and the keeper don't share one limit. |
+| `HELIUS_API_KEY`, `ALCHEMY_API_KEY` | Server and keeper only. With these set, every call goes to the best provider available: Helius, then Alchemy, then `KEEPER_RPC_URL` / `NEXT_PUBLIC_RPC_URL`, then the public RPC. A provider that is down or out of credits is skipped for a while, and one that refuses a call (Alchemy's free tier refuses `getProgramAccounts`) is skipped for that call only. Browsers use `NEXT_PUBLIC_RPC_URL` first and then `/api/rpc`, a relay through the same failover, so the keys stay on the server. |
+| `KEEPER_RPC_URL` | Optional extra RPC URL for the keeper (CI secret). |
 | `COINGECKO_API_KEY`, `COINGECKO_API_BASE` | CoinGecko key and its base URL (demo or pro) |
 | `KEEPER_KEYPAIR` | Keeper wallet key. Use a dedicated wallet holding only the seed budget. CI secret only. |
 | `SPONSOR_KEYPAIR` | Devnet only: a separate small wallet that gives test wallets 0.01 SOL. Never the keeper key. |

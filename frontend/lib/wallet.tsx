@@ -11,9 +11,10 @@ import { ConnectionProvider, WalletProvider, useAnchorWallet, useConnection } fr
 import { WalletModalProvider } from "@solana/wallet-adapter-react-ui";
 import { PhantomWalletAdapter } from "@solana/wallet-adapter-phantom";
 import { SolflareWalletAdapter } from "@solana/wallet-adapter-solflare";
-import { Keypair, PublicKey, Transaction, VersionedTransaction } from "@solana/web3.js";
+import { Keypair, PublicKey, Transaction, VersionedTransaction, type ConnectionConfig } from "@solana/web3.js";
 import { Liqline } from "@liqline/markets";
-import { FAUCET, IS_DEVNET, RPC_URL, USDC } from "./config";
+import { FAUCET, IS_DEVNET, RPC_URL, USDC, WS_URL } from "./config";
+import { failoverFetch } from "@liqline/markets";
 import "@solana/wallet-adapter-react-ui/styles.css";
 
 const BURNER_KEY = "liqline-test-wallet";
@@ -100,8 +101,15 @@ function BurnerProvider({ children }: { children: ReactNode }) {
 
 export function Providers({ children }: { children: ReactNode }) {
   const wallets = useMemo(() => [new PhantomWalletAdapter(), new SolflareWalletAdapter()], []);
+  // The site's RPC first; if it fails or runs out of credits, our server's relay, which picks the best provider
+  // it has keys for. Keys for those stay on the server.
+  const config = useMemo(() => {
+    const failover = failoverFetch([{ name: "site RPC", url: RPC_URL }, { name: "Liqline relay", url: "/api/rpc" }],
+      (event, detail) => console.info(event, detail));
+    return { commitment: "confirmed" as const, wsEndpoint: WS_URL, fetch: failover.fetch as ConnectionConfig["fetch"] };
+  }, []);
   return (
-    <ConnectionProvider endpoint={RPC_URL} config={{ commitment: "confirmed" }}>
+    <ConnectionProvider endpoint={RPC_URL} config={config}>
       <WalletProvider wallets={wallets} autoConnect>
         <WalletModalProvider>
           <BurnerProvider>{children}</BurnerProvider>

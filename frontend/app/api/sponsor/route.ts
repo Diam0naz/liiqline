@@ -10,6 +10,7 @@ import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transa
 import { CLUSTERS } from "@liqline/markets";
 import { CLUSTER, RPC_URL } from "@/lib/config";
 import { hideKeys } from "@liqline/markets";
+import { serverConnection } from "@/lib/rpc";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -59,18 +60,7 @@ export async function POST(req: Request) {
   const today = recent(all, now);
   if (today.length >= PER_DAY) return fail("Daily limit for test wallets reached. Try again tomorrow", 429);
 
-  // Retry dropped RPC requests a few times: one network blip shouldn't fail a test wallet.
-  const conn = new Connection(RPC_URL, {
-    commitment: "confirmed",
-    fetch: async (url, init) => {
-      for (let i = 0; ; i++) {
-        try { return await fetch(url, init); } catch (e) {
-          if (i >= 3) throw e;
-          await new Promise((r) => setTimeout(r, 500 * (i + 1)));
-        }
-      }
-    },
-  });
+  const conn = serverConnection();
   let info: Awaited<ReturnType<Connection["getAccountInfo"]>>, left: number;
   try {
     if (!genesisChecked) {

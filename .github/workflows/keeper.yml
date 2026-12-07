@@ -35,6 +35,9 @@ jobs:
       KEEPER_RPC_URL: ${{ secrets.KEEPER_RPC_URL }}
       KEEPER_KEYPAIR: ${{ secrets.KEEPER_KEYPAIR }}
       COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
+      # RPC failover: Helius and Alchemy from their keys if set, then KEEPER_RPC_URL, then the public RPC.
+      HELIUS_API_KEY: ${{ secrets.HELIUS_API_KEY }}
+      ALCHEMY_API_KEY: ${{ secrets.ALCHEMY_API_KEY }}
       COINGECKO_API_BASE: ${{ vars.COINGECKO_API_BASE }}
       MARKET_STRIKES: ${{ vars.MARKET_STRIKES || '5' }}
       MARKET_ASSETS: ${{ vars.MARKET_ASSETS || 'SOL' }}

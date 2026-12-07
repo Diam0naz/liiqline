@@ -21,6 +21,7 @@ export const CLUSTERS = {
 export type Cluster = keyof typeof CLUSTERS;
 
 export * from "./pure";
+export * from "./rpc";
 
 // ---------- chain access ----------
 

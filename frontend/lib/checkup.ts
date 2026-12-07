@@ -10,6 +10,7 @@ import { PmAmmClient, type MarketAccount } from "@pm-amm/sdk";
 import { hedgeShares, historicalOdds, valueVerdict, type Verdict } from "@liqline/core";
 import { fetchJupiterSolPositions, hourlyPrices, type JupiterPosition } from "@liqline/data";
 import { CLUSTERS, PM_AMM, fetchMarkets, listSolMarkets, marketState, readPythSol, usdcForShares, type Cluster, type CrashMarket } from "@liqline/markets";
+import { serverConnection } from "./rpc";
 
 export const HISTORY_DAYS = 365;
 export const HISTORY_SOURCE = `Data by CoinGecko API: hourly SOL/USD prices, last ${HISTORY_DAYS} days`;
@@ -20,9 +21,7 @@ export const HOURLY_NOTE = "Hourly prices miss falls that recover within the hou
 const cluster = () => (process.env.NEXT_PUBLIC_CLUSTER || "devnet") as Cluster;
 let conn: Connection | null = null;
 export function connection(): Connection {
-  const rpc = process.env.KEEPER_RPC_URL || process.env.NEXT_PUBLIC_RPC_URL;
-  if (!rpc) throw new Error("no RPC configured on the server");
-  return (conn ??= new Connection(rpc, "confirmed"));
+  return (conn ??= serverConnection());
 }
 export const pmClient = () => PmAmmClient.readOnly(connection(), PM_AMM, CLUSTERS[cluster()].usdc);
 
