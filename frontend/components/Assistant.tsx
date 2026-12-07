@@ -91,7 +91,7 @@ export function Assistant() {
   const path = usePathname();
   const router = useRouter();
   const signer = useSigner();
-  const { position, setPosition } = usePosition();
+  const { asset, setAsset, position, setPosition } = usePosition();
   const [open, setOpen] = useState(false);
   const [config, setConfig] = useState<AgentConfig | null>(null);
   const [provider, setProvider] = useState<Provider>("gemini");
@@ -122,6 +122,7 @@ export function Assistant() {
     for (const s of steps) {
       if (s.type === "set_position") setPosition({ ...s.position, source: "manual" });
       if (s.type === "navigate") {
+        if (s.asset) setAsset(s.asset);
         const target = s.page + (s.section ? `#${s.section}` : "");
         if (s.page !== path) router.push(target);
         if (s.section) setTimeout(() => document.getElementById(s.section!)?.scrollIntoView({ behavior: "smooth", block: "start" }), 400);
@@ -144,7 +145,8 @@ export function Assistant() {
           walletKind: signer.kind ?? undefined,
           autoTrade: autoOn ? { maxPerTrade: auto.settings.maxPerTrade, leftToday: auto.leftToday } : undefined,
           vaultSession: vault.session?.tx,
-          position: position ? { side: position.side, size: position.size, entry: position.entry, collateral: position.collateral, margin: position.margin, source: position.source, venueLiquidationPrice: position.venueLiquidationPrice } : undefined,
+          asset,
+          position: position ? { asset: position.asset ?? "SOL", side: position.side, size: position.size, entry: position.entry, collateral: position.collateral, margin: position.margin, source: position.source, venueLiquidationPrice: position.venueLiquidationPrice } : undefined,
         },
       };
       const res = await fetch("/api/agent", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -324,7 +326,7 @@ function ActionCard({ action, auto, limits }: { action: AgentAction; auto: boole
           if (!yes) throw new Error("you hold no YES shares in this market");
           sig = await liqline.swap(market, "yesToUsdc", yes);
         }
-      } else if (action.kind === "prove_crash") sig = await liqline.recordTouch(market);
+      } else if (action.kind === "prove_crash") sig = await liqline.recordTouch(market, action.feed);
       else if (action.kind === "settle") sig = await liqline.resolve(market);
       else sig = await liqline.pm.send.claimWinnings(market);
       setState({ status: "done", text: "Confirmed", sig, by: byAssistant ? "assistant" : "you" });

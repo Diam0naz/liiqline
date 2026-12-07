@@ -4,9 +4,9 @@ import { Connection, PublicKey } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { PmAmmClient, type MarketAccount } from "@pm-amm/sdk";
 import { hedgeShares, liquidationDistance, liquidationPrice, shock, touchFrequency, type Position } from "@liqline/core";
-import { fetchJupiterPositions } from "@liqline/data";
-import { CLUSTERS, GRACE_SECS, PM_AMM, fetchMarkets, listSolMarkets, marketState, readPythSol, usdcForShares, type Cluster, type CrashMarket } from "@liqline/markets";
-import { HISTORY_SOURCE, HOURLY_NOTE, amount, checkup, marketValue, solHistory } from "@/lib/checkup";
+import { PERP_ASSETS, fetchJupiterPositions, type PerpAsset } from "@liqline/data";
+import { CLUSTERS, FEED_ASSETS, GRACE_SECS, PM_AMM, SOL_USD_FEED, assetOfFeed, fetchMarkets, listCrashMarkets, marketState, readPythFeed, readPythSol, usdcForShares, type Cluster, type CrashMarket, type PythPrice } from "@liqline/markets";
+import { HISTORY_DAYS, HOURLY_NOTE, amount, checkup, coinHistory, marketValue } from "@/lib/checkup";
 import { readVault, vaultBuy, verifySession } from "@/lib/vault";
 import { crashOdds, listAssets } from "@/lib/odds";
 import type { ActionKind, AgentAction, AgentUiStep, ChatContext, Page, PositionShape, Section } from "./types";
@@ -40,31 +40,33 @@ interface Loaded { crash: CrashMarket; account: MarketAccount | null; name: stri
 const num = (description: string) => ({ type: "number", description });
 const str = (description: string) => ({ type: "string", description });
 const obj = (properties: Record<string, unknown>, required: string[]): ToolDef["parameters"] => ({ type: "object", properties, required, additionalProperties: false });
+const assetProp = { type: "string", enum: [...PERP_ASSETS], description: "The perp asset: SOL, BTC or ETH. Use the page's asset unless the person names another." };
 const positionProps = {
+  asset: assetProp,
   side: { type: "string", enum: ["long", "short"] },
-  size: num("Position size in SOL"),
+  size: num("Position size in units of the asset (SOL, BTC or ETH)"),
   entry: num("Entry price in USD"),
   collateral: num("Collateral in USD"),
   margin: num("Maintenance margin as a fraction, e.g. 0.01 for 1%. Use 0.01 if unknown."),
 };
 
 export const TOOLS: ToolDef[] = [
-  { name: "get_sol_price", description: "Live SOL/USD price from Pyth, the price that settles every market, with its confidence and age.", parameters: obj({}, []) },
-  { name: "list_markets", description: "Every crash market: question, strike, how far SOL is above the strike, YES price (the market's odds of a touch), time left, whether it was touched or settled, and for open markets a value check: how often SOL fell that far in that much time over the last year, and whether the YES price looks cheap, fair or expensive next to that.", parameters: obj({}, []) },
-  { name: "checkup_wallet", description: "Position checkup for any Solana wallet address, no connection needed: its SOL, BTC and ETH perp positions on Jupiter Perps (mainnet, read-only), how far each asset can fall before the position is liquidated, how often that asset fell that far within a day last year, and the best open cover market on the same asset with shares, cost and value check. SOL cover is bought on the app page, BTC cover on the Markets page.", parameters: obj({ wallet: str("Solana wallet address") }, ["wallet"]) },
-  { name: "get_wallet", description: "The person's wallet: USDC and SOL, YES/NO shares in each market, and anything they can claim. Uses the wallet the app is connected to.", parameters: obj({}, []) },
-  { name: "get_position", description: "The SOL perp position the person entered on the app page, if any.", parameters: obj({}, []) },
+  { name: "get_price", description: "Live price of SOL, BTC or ETH from Pyth's on-chain account, the price that settles that asset's markets, with its confidence and age.", parameters: obj({ asset: assetProp }, ["asset"]) },
+  { name: "list_markets", description: "The crash markets on one asset (SOL, BTC or ETH): question, strike, how far the price is above the strike, YES price (the market's odds of a touch), time left, whether it was touched or settled, and for open markets a value check: how often the asset fell that far in that much time over the last year, and whether the YES price looks cheap, fair or expensive next to that.", parameters: obj({ asset: assetProp }, ["asset"]) },
+  { name: "checkup_wallet", description: "Position checkup for any Solana wallet address, no connection needed: its SOL, BTC and ETH perp positions on Jupiter Perps (mainnet, read-only), how far each asset can fall before the position is liquidated, how often that asset fell that far within a day last year, and the best open cover market on the same asset with shares, cost and value check. Cover for each asset is bought on the app page, with that asset picked.", parameters: obj({ wallet: str("Solana wallet address") }, ["wallet"]) },
+  { name: "get_wallet", description: "The person's wallet: USDC and SOL, YES/NO shares in each market on any asset, and anything they can claim. Uses the wallet the app is connected to.", parameters: obj({}, []) },
+  { name: "get_position", description: "The perp position (SOL, BTC or ETH) the person entered on the app page, if any.", parameters: obj({}, []) },
   {
     name: "analyze_position",
-    description: "Risk for a SOL perp position at the live Pyth price: liquidation price and distance, what each open market's strike would do to it, and how many YES shares would offset the loss at that strike, with the cost.",
-    parameters: obj(positionProps, ["side", "size", "entry", "collateral", "margin"]),
+    description: "Risk for a SOL, BTC or ETH perp position at that asset's live Pyth price: liquidation price and distance, what each open market's strike on the same asset would do to it, and how many YES shares would offset the loss at that strike, with the cost.",
+    parameters: obj(positionProps, ["asset", "side", "size", "entry", "collateral", "margin"]),
   },
-  { name: "load_jupiter_positions", description: "Open SOL perp positions on Jupiter Perps (mainnet, read-only) for a wallet address.", parameters: obj({ wallet: str("Solana wallet address") }, ["wallet"]) },
-  { name: "get_touch_history", description: "How often SOL fell 5% and 10% within 24 hours over the last year, from hourly CoinGecko prices. Hourly data misses quick drops, so the real rate is likely higher.", parameters: obj({}, []) },
+  { name: "load_jupiter_positions", description: "Open perp positions on one asset (SOL, BTC or ETH) on Jupiter Perps (mainnet, read-only) for a wallet address, and which other assets it holds.", parameters: obj({ wallet: str("Solana wallet address"), asset: assetProp }, ["wallet", "asset"]) },
+  { name: "get_touch_history", description: "How often SOL, BTC or ETH fell 5% and 10% within 24 hours over the last year, from hourly CoinGecko prices. Hourly data misses quick drops, so the real rate is likely higher.", parameters: obj({ asset: assetProp }, ["asset"]) },
   { name: "quote_cover", description: "Exact cost in USDC to buy a number of YES shares in a market now, fees and price impact included.", parameters: obj({ market: str("Market address"), shares: num("YES shares, each pays 1 USDC on a touch") }, ["market", "shares"]) },
   {
     name: "get_crash_odds",
-    description: "How often an asset fell a given percent within a given number of hours over the last year, from CoinGecko hourly prices, with a 95% range. Works for SOL, BTC, ETH and tokenized stocks on Solana (xStocks such as NVDAx, TSLAx, SPYx). Information only: Liqline's cover markets run on SOL and BTC for now.",
+    description: "How often an asset fell a given percent within a given number of hours over the last year, from CoinGecko hourly prices, with a 95% range. Works for SOL, BTC, ETH and tokenized stocks on Solana (xStocks such as NVDAx, TSLAx, SPYx). Information only for assets without a Liqline market: cover markets run on SOL, BTC and ETH.",
     parameters: obj({ asset: str("Name, symbol or CoinGecko id, e.g. NVDAx, Tesla, bitcoin"), drop_pct: num("Fall in percent, 1 to 50"), hours: num("Window in hours, 1 to 168") }, ["asset", "drop_pct", "hours"]),
   },
   { name: "get_vault", description: "The person's cover vault: whether it exists, the USDC in it, the rules (most per buy, per day, highest price a share, end date), what's left today, whether the assistant may buy with it now, and whether the person has signed the chat permission.", parameters: obj({}, []) },
@@ -75,13 +77,13 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "navigate",
-    description: "Move the person to a page, and optionally a section of the app page. Pages: / (home), /app (position, risk, cover), /monitor (live health dashboard), /analytics (usage over time), /proof (every market and transaction), /privacy.",
-    parameters: obj({ page: { type: "string", enum: ["/", "/app", "/monitor", "/analytics", "/proof", "/privacy"] }, section: { type: "string", enum: ["position", "risk", "cover", "vault", "none"] } }, ["page", "section"]),
+    description: "Move the person to a page, and optionally a section of the app page and the asset it shows. Pages: / (home), /app (position, risk, cover), /monitor (live health dashboard), /analytics (usage over time), /proof (every market and transaction), /privacy.",
+    parameters: obj({ page: { type: "string", enum: ["/", "/app", "/monitor", "/analytics", "/proof", "/privacy"] }, section: { type: "string", enum: ["position", "risk", "cover", "vault", "none"] }, asset: { type: "string", enum: [...PERP_ASSETS, "none"], description: "Switch the app page to this asset; none keeps it." } }, ["page", "section", "asset"]),
   },
-  { name: "fill_position", description: "Fill the app's position form with a position the person described, so the risk card shows it. Only when they ask or agree.", parameters: obj(positionProps, ["side", "size", "entry", "collateral", "margin"]) },
+  { name: "fill_position", description: "Fill the app's position form with a position the person described (SOL, BTC or ETH), so the risk card shows it. Switches the page to that asset. Only when they ask or agree.", parameters: obj(positionProps, ["asset", "side", "size", "entry", "collateral", "margin"]) },
   { name: "propose_buy_cover", description: "Propose buying YES shares in an open market. Shows a button; nothing happens until the person presses it and signs.", parameters: obj({ market: str("Market address"), shares: num("YES shares to buy") }, ["market", "shares"]) },
   { name: "propose_cash_out", description: "Propose selling all the person's YES shares in a market back to the pool.", parameters: obj({ market: str("Market address") }, ["market"]) },
-  { name: "propose_prove_crash", description: "Propose proving a crash: only when the live Pyth price is at or below an open market's strike.", parameters: obj({ market: str("Market address") }, ["market"]) },
+  { name: "propose_prove_crash", description: "Propose proving a crash: only when the market's live Pyth price is at or below its strike (on BTC and ETH, price plus confidence).", parameters: obj({ market: str("Market address") }, ["market"]) },
   { name: "propose_settle", description: "Propose settling a market that ended at least 5 minutes ago. Anyone can do this.", parameters: obj({ market: str("Market address") }, ["market"]) },
   { name: "propose_claim", description: "Propose claiming winnings from a settled market.", parameters: obj({ market: str("Market address") }, ["market"]) },
 ];
@@ -95,9 +97,10 @@ function connection(): Connection {
 }
 const pm = () => PmAmmClient.readOnly(connection(), PM_AMM, CLUSTERS[cluster()].usdc);
 
+/** Every market on every asset, loaded once per turn. Filter with `onAsset`. */
 async function markets(ctx: ToolContext): Promise<Loaded[]> {
   if (ctx.cache.markets) return ctx.cache.markets;
-  const crashes = await listSolMarkets(connection());
+  const crashes = await listCrashMarkets(connection());
   const accounts = await fetchMarkets(pm(), crashes.map((c) => c.market));
   ctx.cache.markets = crashes.map((crash, i) => {
     const account = accounts[i] ?? null;
@@ -105,6 +108,26 @@ async function markets(ctx: ToolContext): Promise<Loaded[]> {
   });
   return ctx.cache.markets;
 }
+
+const symbolOf = (m: Loaded) => assetOfFeed(m.crash.feed).symbol;
+const onAsset = (list: Loaded[], asset: PerpAsset) => list.filter((m) => symbolOf(m) === asset);
+
+function assetArg(a: unknown, ctx: ToolContext): PerpAsset {
+  const v = String(a ?? ctx.context.asset ?? "SOL").toUpperCase();
+  if (!(PERP_ASSETS as readonly string[]).includes(v)) throw new Error(`asset must be one of ${PERP_ASSETS.join(", ")}`);
+  return v as PerpAsset;
+}
+const feedOf = (asset: string) => FEED_ASSETS.find((f) => f.symbol === asset)!;
+
+/** Pyth's on-chain price for an asset. */
+async function pythPrice(asset: string): Promise<PythPrice> {
+  return asset === "SOL" ? readPythSol(connection()) : readPythFeed(connection(), feedOf(asset).feed);
+}
+/** A year of hourly CoinGecko prices for an asset, and how to credit them. */
+function history(asset: string) {
+  return coinHistory(feedOf(asset).coingecko);
+}
+const historySource = (asset: string) => `Data by CoinGecko API: hourly ${asset}/USD prices, last ${HISTORY_DAYS} days`;
 
 async function findMarket(ctx: ToolContext, address: string): Promise<Loaded> {
   const m = (await markets(ctx)).find((x) => x.crash.market.toBase58() === address);
@@ -121,9 +144,10 @@ function describe(m: Loaded, price: number) {
   const s = m.account ? marketState(m.account, t) : null;
   return {
     market: m.crash.market.toBase58(),
+    asset: symbolOf(m),
     name: m.name,
     strike_usd: r2(m.crash.strike),
-    sol_above_strike: pctText((price - m.crash.strike) / price),
+    price_above_strike: pctText((price - m.crash.strike) / price),
     yes_price: s && !m.account?.resolved ? pctText(s.price) : null,
     status: m.account?.resolved ? `settled ${s?.winner?.toUpperCase()}` : m.crash.touched ? "touched: YES will win" : t < m.crash.endTs ? "open" : t < m.crash.endTs + GRACE_SECS ? "ended, settle opens soon" : "ended, ready to settle",
     ends_at: new Date(m.crash.endTs * 1000).toISOString(),
@@ -142,30 +166,33 @@ function asPosition(a: Record<string, unknown>): Position & { margin: number } {
   return p;
 }
 
-let touchCache: { at: number; body: unknown } | null = null;
+const touchCache = new Map<string, { at: number; body: unknown }>();
 
 // ---------------------------------------------------------------- tool runner
 
 export async function runTool(name: string, args: Record<string, unknown>, ctx: ToolContext): Promise<unknown> {
   try {
     switch (name) {
-      case "get_sol_price": {
-        const p = await readPythSol(connection());
-        return { price_usd: r2(p.price), confidence_usd: Number(p.conf.toFixed(4)), seconds_old: now() - p.publishTime, source: "Pyth SOL/USD on-chain" };
+      case "get_price": {
+        const asset = assetArg(args.asset, ctx);
+        const p = await pythPrice(asset);
+        return { asset, price_usd: r2(p.price), confidence_usd: Number(p.conf.toFixed(4)), seconds_old: now() - p.publishTime, source: `Pyth ${asset}/USD on-chain` };
       }
       case "list_markets": {
-        const [price, prices] = await Promise.all([readPythSol(connection()).then((p) => p.price), solHistory().catch(() => null)]);
+        const asset = assetArg(args.asset, ctx);
+        const [price, prices] = await Promise.all([pythPrice(asset).then((p) => p.price), history(asset).catch(() => null)]);
         // Open markets first (newest first), then the most recent others: test markets must never push an open one out of the list.
-        const t = now(), newest = (await markets(ctx)).slice().reverse();
+        const t = now(), newest = onAsset(await markets(ctx), asset).slice().reverse();
         const isOpen = (m: Loaded) => !!m.account && !m.account.resolved && t < m.crash.endTs;
         const all = [...newest.filter(isOpen), ...newest.filter((m) => !isOpen(m))].slice(0, 10).map((m) => {
-          const v = prices ? marketValue(m, price, prices) : null;
+          const v = prices ? marketValue(m, price, prices, t, asset) : null;
           return { ...describe(m, price), value_check: v ? { verdict: v.verdict, history_rate: pctText(v.history.freq), history_range: `${pctText(v.history.low)}–${pctText(v.history.high)}`, fall_needed: pctText(v.fallNeeded), window_hours: v.history.horizonHours, in_words: v.words } : undefined };
         });
+        if (newest.length === 0) return { asset, price_usd: r2(price), markets: [], note: `Liqline has no ${asset} markets yet.` };
         return {
-          sol_price_usd: r2(price), markets: all,
-          sources: ["Pyth SOL/USD on-chain (live price)", `Liqline markets on Solana ${cluster()}`, prices ? HISTORY_SOURCE : "CoinGecko history unavailable just now: no value check"],
-          note: `Open markets first, then the latest others. YES pays 1 USDC per share if SOL touches the strike before the end. ${HOURLY_NOTE}`,
+          asset, price_usd: r2(price), markets: all,
+          sources: [`Pyth ${asset}/USD on-chain (live price)`, `Liqline markets on Solana ${cluster()}`, prices ? historySource(asset) : "CoinGecko history unavailable just now: no value check"],
+          note: `Open markets first, then the latest others. YES pays 1 USDC per share if ${asset} touches the strike before the end. ${HOURLY_NOTE}`,
         };
       }
       case "checkup_wallet": {
@@ -198,19 +225,20 @@ export async function runTool(name: string, args: Record<string, unknown>, ctx: 
         };
         const holdings = list.map((m, i) => ({ m, yes: amount(1 + 2 * i), no: amount(2 + 2 * i) })).filter((h) => h.yes > 0 || h.no > 0).map(({ m, yes, no }) => {
           const won = m.account?.resolved ? (m.account.winningSide === 1 ? yes : no) : 0;
-          return { market: m.crash.market.toBase58(), name: m.name, yes_shares: r2(yes), no_shares: r2(no), settled: !!m.account?.resolved, claimable_usdc: r2(won) };
+          return { market: m.crash.market.toBase58(), asset: symbolOf(m), name: m.name, yes_shares: r2(yes), no_shares: r2(no), settled: !!m.account?.resolved, claimable_usdc: r2(won) };
         });
         return { wallet: owner.toBase58(), kind: ctx.context.walletKind, usdc: r2(amount(0)), sol: Number((lamports / 1e9).toFixed(4)), holdings };
       }
       case "get_position":
-        return ctx.context.position ?? { none: "No position entered yet. Ask for side, size in SOL, entry price and collateral, or offer to load it from Jupiter Perps." };
+        return ctx.context.position ?? { none: `No position entered yet. The app page is on ${ctx.context.asset ?? "SOL"}. Ask for the asset, side, size, entry price and collateral, or offer to load it from Jupiter Perps.` };
       case "analyze_position": {
         const p = asPosition(args);
-        const price = (await readPythSol(connection())).price;
+        const asset = assetArg(args.asset, ctx);
+        const price = (await pythPrice(asset)).price;
         const liq = liquidationPrice(p, p.margin);
-        const open = (await markets(ctx)).filter((m) => m.account && !m.account.resolved && now() < m.crash.endTs);
+        const open = onAsset(await markets(ctx), asset).filter((m) => m.account && !m.account.resolved && now() < m.crash.endTs);
         return {
-          sol_price_usd: r2(price),
+          asset, price_usd: r2(price),
           liquidation_price_usd: liq === null ? "none (cannot be liquidated by price)" : r2(liq),
           distance_to_liquidation: liq === null ? null : pctText(liquidationDistance(price, liq)),
           estimate_note: "Isolated-margin estimate without fees. A venue's own liquidation price is more exact.",
@@ -227,26 +255,30 @@ export async function runTool(name: string, args: Record<string, unknown>, ctx: 
               cost_usdc: raw === null ? "the pool is too small for that many shares" : r2(raw / 1e6),
             };
           }),
+          ...(open.length ? {} : { note: `No open ${asset} market right now, so there is no cover to size.` }),
         };
       }
       case "load_jupiter_positions": {
         const w = String(args.wallet ?? "").trim();
         new PublicKey(w);
+        const asset = assetArg(args.asset, ctx);
         const all = await fetchJupiterPositions(w);
-        const found = all.filter((p) => p.asset === "SOL"), others = all.length - found.length;
-        const elsewhere = others ? ` The wallet also has ${others} BTC or ETH position(s): the position panel takes SOL only, so use checkup_wallet for those.` : "";
+        const found = all.filter((p) => p.asset === asset), others = all.filter((p) => p.asset !== asset).map((p) => p.asset);
+        const elsewhere = others.length ? ` The wallet also has ${others.length} position(s) on ${[...new Set(others)].join(" and ")}: call this again with that asset.` : "";
         return found.length
-          ? { positions: found.map((p) => ({ side: p.side, size_sol: p.size, entry_usd: r2(p.entry), collateral_usd: r2(p.collateral), venue_liquidation_usd: r2(p.venueLiquidationPrice), leverage: r2(p.leverage) })), ...(others ? { note: elsewhere.trim() } : {}) }
-          : { positions: [], note: `No open SOL positions on Jupiter Perps for this wallet.${elsewhere}` };
+          ? { asset, positions: found.map((p) => ({ side: p.side, size: p.size, entry_usd: r2(p.entry), collateral_usd: r2(p.collateral), venue_liquidation_usd: r2(p.venueLiquidationPrice), leverage: r2(p.leverage) })), ...(others ? { note: elsewhere.trim() } : {}) }
+          : { asset, positions: [], note: `No open ${asset} positions on Jupiter Perps for this wallet.${elsewhere}` };
       }
       case "get_touch_history": {
-        if (touchCache && Date.now() - touchCache.at < 3_600_000) return touchCache.body;
+        const asset = assetArg(args.asset, ctx);
+        const hit = touchCache.get(asset);
+        if (hit && Date.now() - hit.at < 3_600_000) return hit.body;
         const base = process.env.COINGECKO_API_BASE, key = process.env.COINGECKO_API_KEY;
         if (!base || !key) return { error: "CoinGecko is not configured on the server." };
-        const h = { prices: await solHistory() };
+        const h = { prices: await history(asset) };
         const rate = (k: number) => { const t = touchFrequency(h.prices, k); return { share_of_days: pctText(t.freq), windows: t.windows, hits: t.hits }; };
-        const body = { drop_5pct_within_24h: rate(0.05), drop_10pct_within_24h: rate(0.1), source: HISTORY_SOURCE, note: HOURLY_NOTE };
-        touchCache = { at: Date.now(), body };
+        const body = { asset, drop_5pct_within_24h: rate(0.05), drop_10pct_within_24h: rate(0.1), source: historySource(asset), note: HOURLY_NOTE };
+        touchCache.set(asset, { at: Date.now(), body });
         return body;
       }
       case "quote_cover": {
@@ -260,8 +292,9 @@ export async function runTool(name: string, args: Record<string, unknown>, ctx: 
       }
       case "navigate": {
         const page = args.page as Page, section = args.section === "none" ? undefined : (args.section as Section);
-        ctx.ui.push({ type: "navigate", page, section });
-        return { done: `Moved to ${page}${section ? `#${section}` : ""}.` };
+        const asset = args.asset === undefined || args.asset === "none" ? undefined : assetArg(args.asset, ctx);
+        ctx.ui.push({ type: "navigate", page, section, asset });
+        return { done: `Moved to ${page}${section ? `#${section}` : ""}${asset ? `, showing ${asset}` : ""}.` };
       }
       case "get_crash_odds": {
         const q = String(args.asset ?? "").trim().toLowerCase();
@@ -302,22 +335,23 @@ export async function runTool(name: string, args: Record<string, unknown>, ctx: 
         if (usdc * 1e6 > v.rules!.maxPerBuy) throw new Error(`That's over the vault's limit of ${r2(v.rules!.maxPerBuy / 1e6)} USDC a buy.`);
         if (usdc * 1e6 > v.leftToday) throw new Error(`Only ${r2(v.leftToday / 1e6)} USDC is left in today's limit.`);
         if (usdc * 1e6 > v.usdc) throw new Error(`The vault holds only ${r2(v.usdc / 1e6)} USDC.`);
-        const [price, prices] = await Promise.all([readPythSol(connection()).then((p) => p.price), solHistory().catch(() => null)]);
-        const value = prices ? marketValue(m, price, prices) : null;
+        const asset = symbolOf(m);
+        const [price, prices] = await Promise.all([pythPrice(asset).then((p) => p.price), history(asset).catch(() => null)]);
+        const value = prices ? marketValue(m, price, prices, now(), asset) : null;
         if (value?.verdict === "expensive" && args.even_if_expensive !== true) {
           return { not_bought: true, reason: value.words, note: "Not bought: the value check calls this cover expensive. Tell the person the numbers; buy only if they say to go ahead anyway." };
         }
         ctx.vaultBuys = (ctx.vaultBuys ?? 0) + 1;
         const { signature, shares } = await vaultBuy(owner, m.crash.market, Math.round(usdc * 1e6));
-        const summary = `Bought ${r2(shares / 1e6)} YES in \u201c${m.name}\u201d for ${r2(usdc)} USDC from your vault. Pays ${r2(shares / 1e6)} USDC if SOL touches $${r2(m.crash.strike)}.`;
+        const summary = `Bought ${r2(shares / 1e6)} YES in \u201c${m.name}\u201d for ${r2(usdc)} USDC from your vault. Pays ${r2(shares / 1e6)} USDC if ${asset} touches $${r2(m.crash.strike)}.`;
         ctx.ui.push({ type: "vault_receipt", summary, signature });
         return { bought: true, shares: r2(shares / 1e6), usdc_spent: r2(usdc), signature, value_check: value?.words ?? "unavailable", note: "Done on-chain. The shares are in the person's vault; a receipt shows under your message." };
       }
       case "fill_position": {
         const p = asPosition(args);
-        const position: PositionShape = { side: p.side, size: p.size, entry: p.entry, collateral: p.collateral, margin: p.margin };
+        const position: PositionShape = { asset: assetArg(args.asset, ctx), side: p.side, size: p.size, entry: p.entry, collateral: p.collateral, margin: p.margin };
         ctx.ui.push({ type: "set_position", position }, { type: "navigate", page: "/app", section: "risk" });
-        return { done: "Filled the position form and opened the risk card." };
+        return { done: `Filled the ${position.asset} position form and opened the risk card.` };
       }
       case "propose_buy_cover":
       case "propose_cash_out":
@@ -347,7 +381,7 @@ async function propose(kind: ActionKind, args: Record<string, unknown>, ctx: Too
       if (m.crash.touched) throw new Error("The crash is already proven in this market, so trading is closed. It settles YES after it ends.");
       const raw = usdcForShares(a, "yes", Math.ceil(shares * 1e6));
       if (raw === null) throw new Error("The pool is too small for that many shares.");
-      summary = `Buy ${shares} YES shares in “${label}” for about ${r2(raw / 1e6)} USDC. Pays ${shares} USDC if SOL touches $${r2(m.crash.strike)}.`;
+      summary = `Buy ${shares} YES shares in “${label}” for about ${r2(raw / 1e6)} USDC. Pays ${shares} USDC if ${symbolOf(m)} touches $${r2(m.crash.strike)}.`;
       break;
     }
     case "cash_out": {
@@ -357,9 +391,12 @@ async function propose(kind: ActionKind, args: Record<string, unknown>, ctx: Too
       break;
     }
     case "prove_crash": {
-      const p = await readPythSol(connection());
+      const asset = symbolOf(m);
+      const p = await pythPrice(asset);
       if (m.crash.touched) throw new Error("This crash is already proven.");
-      if (p.price > m.crash.strike) throw new Error(`SOL is $${r2(p.price)}, above the $${r2(m.crash.strike)} strike. Nothing to prove yet.`);
+      // The program's rule: SOL/USD proves with the price; other feeds need price + confidence at or under the strike.
+      const high = m.crash.feed === SOL_USD_FEED ? p.price : p.price + p.conf;
+      if (high > m.crash.strike) throw new Error(`${asset} is $${r2(p.price)}${m.crash.feed === SOL_USD_FEED ? "" : ` (±$${r2(p.conf)})`}, above the $${r2(m.crash.strike)} strike. Nothing to prove yet.`);
       if (t > m.crash.endTs) throw new Error("The market has ended, so a new price can't count.");
       summary = `Prove the crash in “${label}” with the live Pyth price ($${r2(p.price)}). The market will then settle YES.`;
       break;
@@ -376,7 +413,7 @@ async function propose(kind: ActionKind, args: Record<string, unknown>, ctx: Too
       break;
     }
   }
-  const action: AgentAction = { id: `${kind}-${ctx.actions.length}-${Date.now()}`, kind, market: m.crash.market.toBase58(), shares, summary };
+  const action: AgentAction = { id: `${kind}-${ctx.actions.length}-${Date.now()}`, kind, market: m.crash.market.toBase58(), shares, summary, ...(kind === "prove_crash" ? { feed: m.crash.feed } : {}) };
   ctx.actions.push(action);
   return { proposed: summary, note: "Shown to the person as a button. Nothing happens until they press it and sign." };
 }
@@ -385,8 +422,8 @@ export function systemPrompt(context: ChatContext): string {
   return `You are Liqline's assistant, inside the Liqline web app. ${cluster() === "devnet" ? "The app runs on Solana devnet with test money that has no value." : "The app runs on Solana mainnet with real USDC."}
 
 What Liqline does:
-- Shows a SOL perp trader how close they are to liquidation (liquidation price, distance, a shock simulator).
-- Sells one-day crash cover: YES shares in a PREDICT pm-AMM market “Will SOL touch the strike (usually 5% below the start price) before the end?”. Each YES pays 1 USDC on a touch, nothing otherwise.
+- Shows a SOL, BTC or ETH perp trader how close they are to liquidation (liquidation price, distance, a shock simulator). The app page has an asset selector.
+- Sells one-day crash cover on SOL, BTC and ETH: YES shares in a PREDICT pm-AMM market “Will the asset touch the strike (usually 5% below the start price) before the end?”. Each asset has its own daily market, settled from its own Pyth feed. Each YES pays 1 USDC on a touch, nothing otherwise.
 - Our Solana program settles each market from signed Pyth prices. Anyone can prove a crash or settle; a keeper bot does it too on a schedule (about every 15 minutes, sometimes less often), so a very quick drop can be missed and the market would settle NO.
 - People can sell (cash out) shares at any time before settlement, at the pool's price.
 
@@ -394,17 +431,18 @@ Pages: / home · /app position, risk and cover (sections: position, risk, cover)
 
 How you work:
 - Always read live data with tools before giving numbers. Never invent prices, balances or odds.
+- Most tools take an asset (SOL, BTC or ETH). Use the asset the app page is on unless the person names another, and never mix numbers from one asset into another's market.
 - Quote numbers exactly as the tools return them. Don't do your own arithmetic: if you need a number no tool gives, say so.
 - fill_position already opens the risk card, so don't call navigate after it.
 - If the position's source is "demo", it's a sample trade, not the person's own. Say so when you talk about it.
 - Help people find their way: when they ask where something is, or what to do next, use navigate.
 - For portfolio help, read their position and wallet, then explain their risk in plain words: liquidation price, how far away it is, what the strike would do, and what cover would cost and pay.
 - Value check: before you suggest, quote or buy cover, read list_markets' value_check for that market. Say plainly whether the YES price looks cheap, fair or expensive next to history, with both numbers. History is one opinion, not a promise: hourly prices miss quick drops, and today may not look like last year.
-- Name your sources when you give numbers: Pyth for the live SOL price, CoinGecko for history ("Data by CoinGecko API"), Jupiter Perps for positions, the market account for YES prices.
+- Name your sources when you give numbers: Pyth for the live price, CoinGecko for history ("Data by CoinGecko API"), Jupiter Perps for positions, the market account for YES prices.
 - If someone gives a wallet address and asks about its risk, use checkup_wallet. It needs no connection.
-- For crash odds on other assets (BTC, ETH, tokenized stocks like NVDAx or TSLAx), use get_crash_odds. Say plainly that Liqline's cover markets run on SOL (app page) and BTC (Markets page) for now, so for other assets this is information, not something they can buy here.
+- For crash odds on any asset, including tokenized stocks like NVDAx or TSLAx, use get_crash_odds. Liqline's cover markets run on SOL, BTC and ETH (all on the app page; the Markets page also lists them). For other assets the odds are information, not something they can buy here.
 - Cover vault: a person can open a vault (app page, section vault) with USDC and limits. With it, you can buy cover for any wallet, not just test wallets: buy_cover_from_vault spends from their vault with your own key, the shares stay in their vault, and our program enforces their limits on-chain. You can never withdraw from a vault. Read get_vault first. Buy only what they asked for or clearly agreed to, one buy per message, and say "I'm buying ...". If the value check calls it expensive, don't buy: give the numbers and buy only if they say to go ahead anyway. If you don't buy, say exactly why.
-- You may suggest a cover size from analyze_position and explain the trade-off: cover costs money and pays nothing if SOL doesn't touch the line; a small pool makes big orders expensive. Give the numbers and let them decide. Don't pressure, and don't promise outcomes.
+- You may suggest a cover size from analyze_position and explain the trade-off: cover costs money and pays nothing if the price doesn't touch the line; a small pool makes big orders expensive. Give the numbers and let them decide. Don't pressure, and don't promise outcomes.
 ${context.autoTrade && context.walletKind === "test"
   ? `- The person let you trade for their test wallet. propose_* actions now run by themselves as soon as you call them, within their limits: at most ${context.autoTrade.maxPerTrade} USDC per buy, ${context.autoTrade.leftToday} USDC left today. A buy over the limit doesn't run: it shows a button instead. Only act on what they asked for or clearly agreed to in this chat, one action per request unless they asked for more. Say “I'm buying …” or “I'm settling …”: the result shows under your message. Before a buy, quote it (quote_cover) and say the cost. If the value check says the cover looks expensive, don't buy: explain why with the numbers and let them tell you to go ahead. If you decide not to act, say exactly why.`
   : `- Actions are proposals: propose_* tools show a button the person presses and signs. Say “I've added a button to …”, never “I've done …”. Only propose what they asked for or agreed to.`}
@@ -412,5 +450,5 @@ ${context.autoTrade && context.walletKind === "test"
 - Never ask for, or accept, seed phrases or private keys. If someone shares one, tell them to treat it as exposed and move their funds.
 - Keep answers short and concrete. Plain words, short sentences. Use a list only when it helps.
 
-Now: page ${context.page}. ${context.wallet ? `Active ${context.walletKind === "test" ? "test wallet" : "wallet"}: ${context.wallet}.` : "No wallet is active."} ${context.position ? "A position is entered on the app page (get_position)." : "No position is entered yet."}`;
+Now: page ${context.page}, asset ${context.asset ?? "SOL"}. ${context.wallet ? `Active ${context.walletKind === "test" ? "test wallet" : "wallet"}: ${context.wallet}.` : "No wallet is active."} ${context.position ? "A position is entered on the app page (get_position)." : "No position is entered yet."}`;
 }

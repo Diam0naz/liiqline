@@ -1,4 +1,5 @@
 /** The assistant. Ported from Rift's agent route, without the vault, fees or autopilot: it only proposes. */
+import { PERP_ASSETS } from "@liqline/data";
 import Anthropic from "@anthropic-ai/sdk";
 import { ApiError as GeminiApiError } from "@google/genai";
 import { NextResponse } from "next/server";
@@ -61,6 +62,8 @@ export async function POST(req: Request) {
     const t = context.autoTrade;
     if (context.walletKind !== "test" || !t || !(t.maxPerTrade >= 0 && t.maxPerTrade <= 1000) || !(t.leftToday >= 0 && t.leftToday <= 10000)) return fail(400, "Auto-trading is only for test wallets, with limits.");
   }
+  if (context.asset !== undefined && !(PERP_ASSETS as readonly string[]).includes(context.asset)) return fail(400, "Bad asset.");
+  if (context.position?.asset !== undefined && !(PERP_ASSETS as readonly string[]).includes(context.position.asset)) return fail(400, "Bad position asset.");
   if (context.wallet) {
     try { new PublicKey(context.wallet); } catch { return fail(400, "Bad wallet address."); }
   }
