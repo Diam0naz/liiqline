@@ -49,4 +49,4 @@ LIMITS
 Devnet, small pools. Positions are read from mainnet Jupiter Perps. The keeper has a one-minute gap every 5.5 hours. Hourly history misses drops that recover within the hour.
 
 NEXT
-Mainnet with a fresh admin key, tokenized-stock markets once Pyth's feeds update, an always-on watcher, and deeper pools.
+Mainnet with a fresh admin key, an always-on watcher, and deeper pools: an underwriter side where anyone can hold NO and earn premiums.
