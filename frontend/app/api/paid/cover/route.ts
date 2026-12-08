@@ -3,8 +3,12 @@
  * position to cover (on `asset` if given, else the largest with an open market) and returns an unsigned devnet
  * transaction that buys the YES shares the checkup sized, from `buyer`'s USDC. Nothing is sent: the buyer signs and
  * sends it. Anything that stops the buy is a 4xx, so the agent isn't charged for it.
+ *
+ * A cold server can take long enough on the checkup that the agent's payment expires before it settles. So the free
+ * 402 step starts the checkup in the background, the paid call that follows reuses it, and a build that still runs
+ * past BUILD_DEADLINE_MS answers 503 (free) and asks for a retry, which finds the work done.
  */
-import { NextResponse, type NextRequest } from "next/server";
+import { NextResponse, after, type NextRequest } from "next/server";
 import { withX402 } from "@x402/next";
 import { PublicKey } from "@solana/web3.js";
 import { PERP_ASSETS } from "@liqline/data";
@@ -13,12 +17,39 @@ import { checkup, connection, pmClient } from "@/lib/checkup";
 import { priced, server } from "@/lib/x402";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+/** Past this the payment risks expiring, so the agent is told to retry instead (and not charged). */
+const BUILD_DEADLINE_MS = 25_000;
+/** How long one checkup of a wallet is reused on this server instance. */
+const REUSE_MS = 30_000;
+const recent = new Map<string, { at: number; result: ReturnType<typeof checkup> }>();
+function checkupSoon(wallet: string): ReturnType<typeof checkup> {
+  const now = Date.now();
+  for (const [k, v] of recent) if (now - v.at >= REUSE_MS) recent.delete(k);
+  const hit = recent.get(wallet);
+  if (hit) return hit.result;
+  const result = checkup(wallet);
+  recent.set(wallet, { at: now, result });
+  result.catch(() => recent.delete(wallet)); // don't keep a failure
+  return result;
+}
 
 const fail = (status: number, error: string, extra: object = {}) => NextResponse.json({ error, ...extra }, { status });
 const isAddress = (v: string) => { try { return !!v && !!new PublicKey(v); } catch { return false; } };
 const num = (v: string | null) => (v === null || v === "" ? null : Number(v));
 
 async function handler(req: NextRequest): Promise<NextResponse<unknown>> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<NextResponse<unknown>>((resolve) => {
+    timer = setTimeout(() => resolve(NextResponse.json(
+      { error: "The server is warming up and this took too long, so you were not charged. Call again in a few seconds: the work is kept for you.", retry_after_seconds: 5 },
+      { status: 503, headers: { "Retry-After": "5" } })), BUILD_DEADLINE_MS);
+  });
+  try { return await Promise.race([build(req), late]); } finally { clearTimeout(timer); }
+}
+
+async function build(req: NextRequest): Promise<NextResponse<unknown>> {
   const q = req.nextUrl.searchParams;
   const wallet = (q.get("wallet") ?? "").trim();
   const buyerText = (q.get("buyer") ?? wallet).trim();
@@ -32,7 +63,7 @@ async function handler(req: NextRequest): Promise<NextResponse<unknown>> {
   const buyer = new PublicKey(buyerText);
 
   try {
-    const r = await checkup(wallet);
+    const r = await checkupSoon(wallet);
     const longs = r.positions.filter((p) => p.side === "long" && (asset === null || p.asset === asset));
     const coverable = longs.filter((p) => p.cover).sort((a, b) => b.sizeUsd - a.sizeUsd);
     const p = coverable[0];
@@ -94,7 +125,7 @@ async function handler(req: NextRequest): Promise<NextResponse<unknown>> {
   }
 }
 
-export const GET = withX402(handler, priced(3, "Liqline cover trade: for a wallet's SOL, BTC or ETH long on Jupiter Perps, an unsigned devnet transaction that buys the crash cover sized to the position (YES shares in the market on the same asset), with the value check. The buyer signs and sends it.", {
+const paid = withX402(handler, priced(3, "Liqline cover trade: for a wallet's SOL, BTC or ETH long on Jupiter Perps, an unsigned devnet transaction that buys the crash cover sized to the position (YES shares in the market on the same asset), with the value check. The buyer signs and sends it.", {
   input: { wallet: "3u4UWHcbdFVCJtNyRpb8gvkLbrvrq8iGJPvBhvZxvMUD", asset: "SOL" },
   inputSchema: {
     properties: {
@@ -108,3 +139,11 @@ export const GET = withX402(handler, priced(3, "Liqline cover trade: for a walle
   },
   output: { example: { cover: { market: "44JWfL7a…", strike: 57.63, value_check: { verdict: "cheap" } }, transaction: { base64: "AQAB…", usdc_in: 3.21, expected_yes_shares: 11.5, min_yes_shares: 11.38 } } },
 }), server);
+
+/** The free 402 step comes first: start the wallet's checkup then, so the paid call that follows finds it ready. */
+export async function GET(req: NextRequest) {
+  const wallet = (req.nextUrl.searchParams.get("wallet") ?? "").trim();
+  if (!req.headers.get("payment-signature") && !req.headers.get("x-payment") && isAddress(wallet))
+    after(() => checkupSoon(wallet).then(() => undefined, () => undefined));
+  return paid(req);
+}
